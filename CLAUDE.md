@@ -37,7 +37,7 @@ One Rust binary (axum) serves an embedded React + Vite + TypeScript + Tailwind a
 - Web changes: `pnpm -C web test` and frontend lint. Browser tests for shared UI or cross-page flows.
 - Tests must assert exact values/counts and fail when their guard is removed. Never disable or weaken tests to pass.
 - UI changes tick their rows in `docs/ui-parity.md` with prototype screenshots; an unticked row needs a written reason.
-- Before PR: `test-runner` PASS on current HEAD, then `code-reviewer`. Docs-only PRs (Markdown and `CLAUDE.md` only; `.claude/`, config and scripts count as code) skip both and state `docs only, no tests run`.
+- Before PR: `make check` PASS on current HEAD with a clean tree, then `code-reviewer`. It picks suites from the diff; `FULL=1` runs every suite, `E2E=1` adds browser tests (CI always runs them). Docs-only PRs (Markdown and `CLAUDE.md` only; `.claude/`, config and scripts count as code) skip both and state `docs only, no tests run`.
 
 ## Git Workflow
 
@@ -49,7 +49,7 @@ Follow `CONTRIBUTING.md`.
 - Push only your own branch. Never push to `main`, force-push shared branches, or use `--no-verify`.
 - Use `--force-with-lease` when necessary.
 - Merging and escalation: "Autonomy and escalation" in `docs/specs/delivery-pipeline.md`. Never `--admin`, `--auto` or a merge commit.
-- Merge your own PRs without asking the maintainer, in every session and subagent. Wait for CI when it reports; with no CI result, `test-runner` PASS and `code-reviewer` APPROVE on the HEAD stand in (`scripts/automerge-check.sh --local-pass`). Escalate only critical changes ("Always critical" in the pipeline doc).
+- Merge your own PRs without asking the maintainer, in every session and subagent. Wait for CI when it reports; with no CI result, `make check` PASS and `code-reviewer` APPROVE on the HEAD stand in (`scripts/automerge-check.sh --local-pass`). Escalate only critical changes ("Always critical" in the pipeline doc).
 
 ## Security & Privacy
 

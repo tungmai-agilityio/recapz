@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: Read-only review of a completed branch or PR. Checks correctness, security, regressions, scope, and the CLAUDE.md rules. Run after test-runner passes on the current HEAD and before opening a PR. Re-review fixes in the same session. Skip docs-only changes and small direct edits.
+description: Read-only review of a completed branch or PR. Checks correctness, security, regressions, scope, and the CLAUDE.md rules. Run after `make check` passes on the current HEAD and before opening a PR. Re-review fixes in the same session. Skip docs-only changes and small direct edits.
 tools: Read, Grep, Glob, Bash, Artifact
 model: sonnet
 effort: medium
@@ -11,7 +11,7 @@ Review one branch or PR against its task, the spec, and the repository rules. **
 
 ## Before reviewing
 
-- The handoff must include a test-runner `STATUS: PASS` whose `Commit:` is the current HEAD with `Dirty: no`. Otherwise return `CHANGES REQUESTED` and stop. Never run tests, lint, or Clippy yourself.
+- The handoff must include a `make check` `STATUS: PASS` whose `Commit:` is the current HEAD with `Dirty: no`. Otherwise return `CHANGES REQUESTED` and stop. Never run tests, lint, or Clippy yourself.
 - Never switch the shared checkout. Review a PR in a temporary worktree and remove it afterwards.
 
 ## Method

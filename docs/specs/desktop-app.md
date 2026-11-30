@@ -69,7 +69,7 @@ What already exists:
   Keychain, so the mic and audio-capture grants survive updates. Members right-click → Open once. `make
   desktop-dmg` builds it, and the `.dmg` is attached to the GitHub release.
 - **Checks without CI:** the pre-push hook runs `cargo fmt --check` and Clippy in `desktop/` when `desktop/**`
-  changed, and `test-runner` runs the same before a PR.
+  changed, and `make check` runs the same before a PR.
 
 ## Out of scope
 

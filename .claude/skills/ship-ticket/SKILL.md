@@ -33,7 +33,7 @@ settles, CI that reports nothing, or a denylisted-path reason on a non-critical 
 
 Every new commit restarts this loop; a PASS or APPROVE counts only for the HEAD it names. Docs-only skips it.
 
-1. `test-runner` with the worktree and the ticket's Testing scope. On FAIL fix the code, never the test.
+1. `make check` in the worktree (`FULL=1` or `E2E=1` when the ticket's Testing scope asks for it); read the log it names for a failure. On FAIL fix the code, never the test.
    **Max 3 failed fix cycles.** A non-reproducing infrastructure failure is re-run once and not counted.
 2. On PASS with `Dirty: no`, `code-reviewer` with the ticket number and the PASS report. Fix blockers and go back
    to 1; fix a nit only if trivial. **Max 2 CHANGES REQUESTED rounds.**

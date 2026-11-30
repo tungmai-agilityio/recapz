@@ -71,7 +71,7 @@ ticket missing a required label.
 
 ## Ship
 
-- Sequence per ticket: implement, `test-runner`, `code-reviewer`, PR. The existing test and review helpers are reused; the reviewer
+- Sequence per ticket: implement, `make check`, `code-reviewer`, PR. The existing test and review helpers are reused; the reviewer
   also checks the diff against the ticket's acceptance list and grades risk.
 - **Parallel work:** `ship-ticket` works in its own worktree (it creates one when started in the main checkout). It claims a ticket by setting
   `status:in-progress` and refuses one whose `touches:` overlap another `in-progress` ticket. At most 3 at once.
@@ -97,7 +97,7 @@ ambiguity in this order and record it under "Decisions made" in the PR: ticket A
 current HEAD, `code-reviewer` approved that HEAD (docs-only PRs skip it) and the PR body has no open decision.
 Never use `--admin`, `--auto`, a merge commit or any flag that skips checks. Never ask the maintainer for permission to
 merge: this applies to every PR, in every session and subagent. If CI reports nothing for the HEAD (no check and no
-run, about 2 minutes after the last push), there is nothing to wait for: the local `test-runner` PASS and
+run, about 2 minutes after the last push), there is nothing to wait for: the local `make check` PASS and
 `code-reviewer` APPROVE for that HEAD stand in (`scripts/automerge-check.sh --local-pass <sha>`), and the
 `Auto-merged:` comment says so. Mention it in the final report so a stopped CI gets fixed.
 
@@ -128,7 +128,7 @@ high risk, open decisions, CI or HEAD problems, unreadable data) escalates.
 maintainer. This section is how a ticket PR is checked. It merges without the maintainer when **all** hold:
 
 1. Every CI check passed on the current HEAD, read by the merge step itself with `gh pr checks`: no pending, failed or
-   skipped job. When there is no CI result (see "Merging"), the local `test-runner` PASS and
+   skipped job. When there is no CI result (see "Merging"), the local `make check` PASS and
    `code-reviewer` APPROVE for that HEAD satisfy this condition and the `Auto-merged:` comment names the substitute.
    `ci.yml` (rust, web, guards) is the only workflow; commit, title, branch and size rules are checked
    locally and by `code-reviewer` with `scripts/check-commits.sh` and `scripts/pr-size.mjs`, not in CI.
@@ -157,7 +157,7 @@ the guards against pushing to `main` are unchanged.
 
 **How the merge runs:** `scripts/automerge-check.sh` reads every condition above and prints `ELIGIBLE` or the
 reasons to escalate; any failure to read data counts as a reason. The caller passes the full reviewed commit id,
-both risk grades and, for the no-CI case, `--local-pass` with the `test-runner` PASS commit. `ship-ticket` then
+both risk grades and, for the no-CI case, `--local-pass` with the `make check` PASS commit. `ship-ticket` then
 runs `gh pr merge --squash --match-head-commit <that id> --subject <PR title> --body <short summary + Closes #issue>` itself, so a push after the check cannot slip in. Never `--auto`.
 Nothing server-side stops someone with push access from merging a red PR by hand.
 
@@ -185,7 +185,7 @@ rules under "Security & Privacy" in `CLAUDE.md`.
 
 Auto-merge stays off until steps 2, 5 and 6 have merged.
 
-0. Verify `test-runner` finds `cargo` in a worktree; fix if not; share one `CARGO_TARGET_DIR` across worktrees.
+0. Verify the test step finds `cargo` in a worktree (a test agent then; `make check` since #746); fix if not; share one `CARGO_TARGET_DIR` across worktrees.
 1. Issue templates, `scripts/labels.sh`, CONTRIBUTING section, PR template field "Decisions needing the
    maintainer".
 2. Minimal CI (fmt, clippy, `cargo test`, web test and lint). The repository is private on the free plan, where
@@ -206,7 +206,7 @@ Then run the pipeline on the next real feature.
 
 | Step | Delivered by | Run for real |
 |---|---|---|
-| 0 test-runner and `cargo` | #155, #157 (hook fixes) | yes; `cargo` was found, shared `CARGO_TARGET_DIR` not set |
+| 0 test step and `cargo` | #155, #157 (hook fixes) | yes; `cargo` was found, shared `CARGO_TARGET_DIR` not set |
 | 1 templates, labels, CONTRIBUTING | #156, #159 | labels created; forms not yet filed through the UI |
 | 2 CI | #162, #164, #165 | yes through 2026-11-23; no `ci` run is listed after that date, cause *unverified* |
 | 3 spec template | #166 (its `grill-spec` skill was removed later) | template not yet used |
