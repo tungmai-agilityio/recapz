@@ -116,4 +116,4 @@ If a call fails with `meet_ui_changed: <step>`, start the server with `RECAPZ_NO
 
 ## Zoom meetings
 
-No Zoom sidecar ships yet (the join route is being decided in #736), so a Zoom meeting fails at once with `zoom_not_supported: ...`, which tells members to use the desktop app or upload. To test against a sidecar of your own, start the server with `RECAPZ_ZOOM_SIDECAR_URL=ws://127.0.0.1:9077` (the protocol is in `crates/notetaker/src/zoom/mod.rs`).
+No Zoom sidecar exists (no Zoom bot, `docs/decisions/zoom-join-path.md`), so a Zoom meeting fails at once with `zoom_not_supported: ...`, which tells members to use the desktop app or upload. To test against a sidecar of your own, start the server with `RECAPZ_ZOOM_SIDECAR_URL=ws://127.0.0.1:9077` (the protocol is in `crates/notetaker/src/zoom/mod.rs`).

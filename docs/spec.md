@@ -1,6 +1,6 @@
 # Recapz spec
 
-Recapz is a private meeting notetaker for teams. One server can hold several workspaces (one per team), and a person can belong to more than one and switch from the account menu. A notetaker joins Google Meet and, through a separate Zoom sidecar, Zoom (the server side is merged, `ZoomDriver` and the sidecar protocol in #720; the sidecar itself, deploy and the rest of M8, including #726, are still open, so a Zoom call is not joined yet: *unverified* on a real call; until then record from the macOS app or upload), transcribes mixed Vietnamese and English with a hosted speech provider, writes a meeting report, and lets the team
+Recapz is a private meeting notetaker for teams. One server can hold several workspaces (one per team), and a person can belong to more than one and switch from the account menu. A notetaker joins Google Meet (not Zoom: Zoom calls are recorded with the macOS app or by upload, `docs/decisions/zoom-join-path.md`), transcribes mixed Vietnamese and English with a hosted speech provider, writes a meeting report, and lets the team
 search every meeting with cited answers. Everything ships as one Rust binary.
 
 ## Vocabulary
@@ -69,7 +69,7 @@ Cookie session; tenant comes from the session. Every handler checks the member c
 
 ## Zoom
 
-Zoom joins go through a sidecar process that runs the Zoom Meeting SDK, so the SDK never links into the server binary. `ZoomDriver` (`crates/notetaker/src/zoom/`) talks to it over a local WebSocket: JSON control messages (join, leave, admitted, chat, active speaker, errors) and 16 kHz mono audio frames, the participants' streams already mixed. Credentials stay in the sidecar's environment. Plan and open tickets: `docs/specs/zoom-notetaker.md`, `docs/decisions/zoom-join-path.md`.
+The notetaker does not join Zoom (decided 2026-11-30): Zoom's Meeting SDK does not support bots, and its real-time media streams need a paid plan. Zoom calls are recorded with the macOS app or by upload; a Zoom meeting sent to the notetaker fails with `zoom_not_supported`. `ZoomDriver` (`crates/notetaker/src/zoom/`) and its sidecar protocol stay in the code, used only when `RECAPZ_ZOOM_SIDECAR_URL` is set; no sidecar exists. Record: `docs/decisions/zoom-join-path.md`.
 
 ## Language models
 
