@@ -2,6 +2,7 @@
 /data
 /models
 config.toml
+config.host.toml
 node_modules
 web/dist
 .DS_Store
