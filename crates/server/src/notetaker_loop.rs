@@ -22,8 +22,7 @@ use std::{
 };
 
 /// Why a Zoom meeting fails while no Zoom sidecar ships (the join route is open, #736). Members see it.
-pub const ZOOM_NOT_SUPPORTED: &str =
-    "zoom_not_supported: the notetaker cannot join Zoom calls yet. \
+const ZOOM_NOT_SUPPORTED: &str = "zoom_not_supported: the notetaker cannot join Zoom calls yet. \
 Record them with the desktop app or upload the recording.";
 const TICK: Duration = Duration::from_secs(15);
 /// A calendar event is booked this long before it starts, so the notetaker is in the lobby on time.
@@ -157,11 +156,19 @@ pub fn cannot_start(data_dir: &Path, display: bool) -> Option<&'static str> {
     }
 }
 
-/// The Zoom sidecar's `ws://` address. Only a set `RECAPZ_ZOOM_SIDECAR_URL` opts in; otherwise the
-/// meeting fails up front with [`ZOOM_NOT_SUPPORTED`] instead of a dropped call.
-fn zoom_sidecar_url(var: Option<String>) -> Result<String, &'static str> {
-    var.filter(|v| !v.trim().is_empty())
-        .ok_or(ZOOM_NOT_SUPPORTED)
+/// The Zoom sidecar's `ws://` address from `var` (`RECAPZ_ZOOM_SIDECAR_URL`). Unset or blank, no
+/// sidecar runs, so the meeting is failed now with [`ZOOM_NOT_SUPPORTED`] and `None` comes back.
+fn zoom_sidecar(
+    c: &rusqlite::Connection,
+    data_dir: &Path,
+    tenant: &str,
+    id: &str,
+    var: Option<String>,
+) -> Result<Option<String>> {
+    match var.filter(|v| !v.trim().is_empty()) {
+        Some(url) => Ok(Some(url)),
+        None => fail(c, data_dir, tenant, id, ZOOM_NOT_SUPPORTED).map(|()| None),
+    }
 }
 
 async fn call(s: Arc<Settings>, tenant: String, id: String, url: String) {
@@ -183,10 +190,9 @@ async fn call(s: Arc<Settings>, tenant: String, id: String, url: String) {
             &recapz_core::settings::notetaker_name(&c)?,
         );
         if platform == "zoom" {
-            let sidecar_url = match zoom_sidecar_url(std::env::var("RECAPZ_ZOOM_SIDECAR_URL").ok())
-            {
-                Ok(u) => u,
-                Err(why) => return fail(&c, &s.data_dir, &tenant, &id, why),
+            let var = std::env::var("RECAPZ_ZOOM_SIDECAR_URL").ok();
+            let Some(sidecar_url) = zoom_sidecar(&c, &s.data_dir, &tenant, &id, var)? else {
+                return Ok(());
             };
             // The sidecar holds the Zoom credentials in its own environment; none pass through here.
             let mut driver = ZoomDriver::new(ZoomConfig {
@@ -554,13 +560,33 @@ mod tests {
 
     #[test]
     fn a_zoom_call_without_a_configured_sidecar_fails_with_a_clear_reason() {
+        let (dir, c) = setup();
+        let zoom = |id: &str| {
+            c.execute(
+                "INSERT INTO meetings (id, title, platform, status, join_url, created_at) VALUES (?1, 't', 'zoom', 'joining', 'https://zoom.us/j/123456789', 0)",
+                [id],
+            )
+            .unwrap();
+        };
+        let error = |id: &str| -> Option<String> {
+            c.query_row("SELECT error FROM meetings WHERE id=?1", [id], |r| r.get(0))
+                .unwrap()
+        };
+        for (id, var) in [("z1", None), ("z2", Some(" ".to_string()))] {
+            zoom(id);
+            assert_eq!(zoom_sidecar(&c, dir.path(), "t1", id, var).unwrap(), None);
+            assert_eq!(status(&c, id), "failed");
+            assert_eq!(error(id).as_deref(), Some(ZOOM_NOT_SUPPORTED));
+        }
         assert!(ZOOM_NOT_SUPPORTED.starts_with("zoom_not_supported: "));
-        assert_eq!(zoom_sidecar_url(None), Err(ZOOM_NOT_SUPPORTED));
-        assert_eq!(zoom_sidecar_url(Some(" ".into())), Err(ZOOM_NOT_SUPPORTED));
+        zoom("z3");
+        let url = Some("ws://127.0.0.1:9077".to_string());
         assert_eq!(
-            zoom_sidecar_url(Some("ws://127.0.0.1:9077".into())),
-            Ok("ws://127.0.0.1:9077".to_string())
+            zoom_sidecar(&c, dir.path(), "t1", "z3", url.clone()).unwrap(),
+            url
         );
+        assert_eq!(status(&c, "z3"), "joining");
+        assert_eq!(error("z3"), None);
     }
 
     #[test]

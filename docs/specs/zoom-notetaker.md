@@ -9,6 +9,9 @@ The notetaker joins Google Meet only. A Zoom link or calendar event is accepted 
 but nothing joins it: the scheduled claim has no platform filter, so the Meet driver picks the row up and fails
 with `meet_ui_changed`. Zoom calls can be recorded today only from the macOS app or by uploading a recording.
 
+Since #750 a Zoom meeting fails at once with `zoom_not_supported` (shown to members, pointing to the desktop app or
+upload) unless `RECAPZ_ZOOM_SIDECAR_URL` names a sidecar; no sidecar ships yet.
+
 ## Decisions
 
 - **Join path:** a Zoom Meeting SDK bot, as proposed in `docs/decisions/zoom-join-path.md`. Official route, and the
