@@ -50,7 +50,21 @@ make notetaker-logout    # delete the saved sign-in
 ```
 
 ## Deploy
-Production runs on one Debian host (details, secrets and recovery in `docs/deploy.md`). Needs `gh` logged in.
+Recapz supports two hosting options for different purposes (comparison, setup and status in `docs/deploy.md`):
+
+- **Mac + Cloudflare Tunnel**: cheap, for personal use or demos; runs next to `make dev` on the same Mac with its own config, port and data. Up only while the Mac is on.
+- **Droplet / VPS (systemd)**: always on, for a team or production; CI deploys and rolls back. No Droplet is running now.
+
+Mac host (needs `config.host.toml` and `.env.host` in the repo root, both git-ignored):
+
+```
+make host-install            # build origin/main, install it and (re)start the launchd agent on 127.0.0.1:8090
+make host-logs               # follow its log
+make host-stop               # stop it until the next login or host-install
+make host-notetaker-login    # sign the host's notetaker in to Google
+```
+
+Droplet (needs `gh` logged in):
 
 ```
 make deploy                                            # build main on CI, deploy, smoke test, wait for the run
@@ -59,7 +73,7 @@ scripts/bootstrap-host.sh <ip>                         # set up a fresh server f
 scripts/host-notetaker-login.sh <ip>                   # sign the notetaker's Google account in on the host
 ```
 
-A failed smoke test rolls the deploy back on its own. The deploy job waits for approval only while the `production` environment has a required reviewer (none now). `bootstrap-host.sh` reads `config.toml`, `recapz.env` and optional `offsite.env`, `smoke.env` from `.secrets/` (git-ignored); the Droplet, DNS and buckets stay manual.
+On a Droplet a failed smoke test rolls the deploy back on its own. The deploy job waits for approval only while the `production` environment has a required reviewer (none now). `bootstrap-host.sh` reads `config.toml`, `recapz.env` and optional `offsite.env`, `smoke.env` from `.secrets/` (git-ignored); the Droplet, DNS and buckets stay manual. The Droplet path was not re-tested after the Mac host was added *(unverified)*.
 
 ## Contributing
 Read `CONTRIBUTING.md` (branch, commit and PR rules) and `CLAUDE.md` (engineering contract). Never commit

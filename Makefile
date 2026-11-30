@@ -142,7 +142,8 @@ release:
 	pnpm -C web build
 	cargo build --release -p recapz-server
 
-# Build main on CI and deploy it to production (rolls back on a failed smoke test), then wait for the run.
+# Droplet hosting option: build main on CI and deploy it to the Droplet (rolls back on a failed smoke test), then wait
+# for the run. The Mac + Cloudflare Tunnel option uses host-install instead (docs/deploy.md compares the two).
 deploy:
 	gh workflow run release-build.yml --ref main -f deploy=true
 	sleep 5
