@@ -53,7 +53,7 @@ so one busy workspace can take every notetaker slot.
 ## Out of scope
 
 - Self-service workspace sign-up, deleting or exporting a whole workspace, billing.
-- Joining a workspace by Google domain, SAML or other single sign-on.
+- SAML or other single sign-on. (Joining by a Google-verified email domain was added later as an opt-in per-workspace rule, #740: see `docs/spec.md`.)
 - A notetaker Google account per workspace; workspaces share the server's notetaker, which already uses each
   workspace's notetaker name and join message.
 - Subdomains or workspace ids in URLs; a desktop app that talks to several servers.

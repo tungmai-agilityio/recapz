@@ -18,7 +18,9 @@ function run(calls: string[] = [], fail?: Response, role = 'admin', email = 'off
     calls.push(`${init?.method ?? 'GET'} ${u}${typeof init?.body === 'string' ? ' ' + init.body : ''}`)
     if (u === '/api/me') return new Response(JSON.stringify({ email: 'ana@example.com', name: 'Ana', role }))
     if (u === '/api/settings/default-share') return new Response(JSON.stringify({ share: 'attendees' }))
+    if (u === '/api/settings/sign-in-policy' && !init?.method) return new Response(JSON.stringify({ policy: 'invited', domain: null }))
     if (init?.method && fail) return fail
+    if (u === '/api/settings/sign-in-policy') return new Response(init.body as string)
     if (init?.method === 'POST') return new Response(JSON.stringify({ link: 'https://x.test/', email }), { status: 201 })
     if (init?.method) return new Response(null, { status: 204 })
     return new Response(JSON.stringify(data))
@@ -50,6 +52,24 @@ test('default sharing shows the saved value and a change sends PUT', async () =>
   expect((await screen.findByLabelText('Attendees') as HTMLInputElement).checked).toBe(true)
   fireEvent.click(screen.getByLabelText('Everyone in the workspace'))
   await waitFor(() => expect(calls).toContain('PUT /api/settings/default-share {"share":"workspace"}'))
+})
+
+test('the sign-in rule defaults to invited only; a domain is saved, then switched on', async () => {
+  const calls: string[] = []
+  run(calls)
+  expect((await screen.findByLabelText(/Invited accounts only/) as HTMLInputElement).checked).toBe(true)
+  fireEvent.change(screen.getByLabelText('Allowed email domain'), { target: { value: 'example.com' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save domain' }))
+  await waitFor(() => expect(calls).toContain('PUT /api/settings/sign-in-policy {"policy":"invited","domain":"example.com"}'))
+  fireEvent.click(await screen.findByLabelText(/anyone with a Google Workspace account/))
+  await waitFor(() => expect(calls).toContain('PUT /api/settings/sign-in-policy {"policy":"domain","domain":"example.com"}'))
+})
+
+test('a refused domain shows the server reason next to the field', async () => {
+  run([], new Response('domain must look like example.com', { status: 400 }))
+  fireEvent.change(await screen.findByLabelText('Allowed email domain'), { target: { value: '@x' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save domain' }))
+  expect((await screen.findByRole('alert')).textContent).toBe('domain must look like example.com')
 })
 
 test('changing a role sends PATCH', async () => {

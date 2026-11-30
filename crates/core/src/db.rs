@@ -42,6 +42,7 @@ pub fn open_control(data_dir: &Path) -> Result<Connection> {
         M::up(include_str!("../migrations/control_002.sql")),
         M::up(include_str!("../migrations/control_003.sql")),
         M::up(include_str!("../migrations/control_004.sql")),
+        M::up(include_str!("../migrations/control_005.sql")),
     ]);
     open(&data_dir.join("control.sqlite"), &m)
 }
@@ -225,13 +226,75 @@ fn pick_tenant(control: &Connection, user_id: &str) -> Result<Option<String>> {
         .optional()?)
 }
 
-/// Invite-only sign-in: an existing user, or a pending invite which becomes a user. Every unexpired invite
-/// for the email (14 days) is accepted as a membership. Returns None for anyone else.
+/// A workspace's sign-in rule: `invited` (default) or `domain`, which also admits a verified email at `domain`.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct SignInPolicy {
+    pub policy: String,
+    pub domain: Option<String>,
+}
+
+pub fn sign_in_policy(control: &Connection, tenant_id: &str) -> Result<SignInPolicy> {
+    Ok(control.query_row(
+        "SELECT sign_in_policy, allowed_domain FROM tenants WHERE id = ?1",
+        [tenant_id],
+        |r| {
+            Ok(SignInPolicy {
+                policy: r.get(0)?,
+                domain: r.get(1)?,
+            })
+        },
+    )?)
+}
+
+const BAD_POLICY: &str = "policy must be invited or domain";
+const BAD_DOMAIN: &str = "domain must look like example.com";
+
+impl SignInPolicy {
+    /// The policy with its domain trimmed and lowercased. `domain` needs a bare domain such as `example.com`
+    /// (letters, digits and hyphens in dot-separated labels, at least one dot, no `@`).
+    pub fn cleaned(&self) -> std::result::Result<SignInPolicy, &'static str> {
+        if self.policy != "invited" && self.policy != "domain" {
+            return Err(BAD_POLICY);
+        }
+        let domain = self.domain.as_deref().map(|d| d.trim().to_lowercase());
+        let domain = domain.filter(|d| !d.is_empty());
+        let label = |l: &str| {
+            !l.is_empty()
+                && !l.starts_with('-')
+                && !l.ends_with('-')
+                && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        };
+        let bad = |d: &str| !d.contains('.') || !d.split('.').all(label);
+        if domain.as_deref().map_or(self.policy == "domain", bad) {
+            return Err(BAD_DOMAIN);
+        }
+        Ok(SignInPolicy {
+            policy: self.policy.clone(),
+            domain,
+        })
+    }
+}
+
+pub fn set_sign_in_policy(control: &Connection, tenant_id: &str, p: &SignInPolicy) -> Result<()> {
+    let p = p.cleaned().map_err(|e| anyhow::anyhow!(e))?;
+    control.execute(
+        "UPDATE tenants SET sign_in_policy = ?2, allowed_domain = ?3 WHERE id = ?1",
+        params![tenant_id, p.policy, p.domain],
+    )?;
+    Ok(())
+}
+
+/// Sign-in: an existing user, a pending invite which becomes a user, or someone at the exact domain a
+/// workspace allows, who joins that workspace as a member. The domain rule needs Google's `hd` (hosted
+/// domain, the Workspace the account belongs to; pass None when unknown or for a personal account) to equal
+/// the email's domain: the email string alone proves nothing, as a personal account can carry any address. Every unexpired
+/// invite for the email (14 days) is accepted as a membership. Returns None for anyone else.
 /// `invites` is the pre-workspaces table: its rows expire after the same 14 days.
 pub fn user_for_sign_in(
     control: &Connection,
     email: &str,
     name: Option<&str>,
+    hosted_domain: Option<&str>,
 ) -> Result<Option<User>> {
     let email = email.to_lowercase();
     let cutoff = now_ms() - INVITE_TTL_MS;
@@ -244,6 +307,22 @@ pub fn user_for_sign_in(
         )?
         .query_map(params![email, cutoff], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
+    let mut invites = invites;
+    // Exact match on what follows the last `@`: `evil-example.com` and `mail.example.com` are not `example.com`.
+    if let Some((_, domain)) = email
+        .rsplit_once('@')
+        .filter(|(_, d)| hosted_domain.is_some_and(|h| h.eq_ignore_ascii_case(d)))
+    {
+        let tenants: Vec<String> = control
+            .prepare(
+                "SELECT id FROM tenants WHERE sign_in_policy = 'domain' AND allowed_domain = ?1
+                 AND NOT EXISTS (SELECT 1 FROM removed_members r WHERE r.tenant_id = tenants.id AND r.email = ?2)
+                 ORDER BY id",
+            )?
+            .query_map(params![domain, email], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        invites.extend(tenants.into_iter().map(|t| (t, "member".to_owned())));
+    }
     let existing: Option<String> = control
         .query_row("SELECT id FROM users WHERE email = ?1", [&email], |r| {
             r.get(0)
@@ -373,10 +452,12 @@ mod tests {
         let control = open_control(dir.path()).unwrap();
         bootstrap_admin(&control, "Boss@Example.com").unwrap();
         bootstrap_admin(&control, "other@example.com").unwrap(); // no-op, tenant exists
-        assert!(user_for_sign_in(&control, "stranger@example.com", None)
-            .unwrap()
-            .is_none());
-        let u = user_for_sign_in(&control, "boss@example.com", Some("Boss"))
+        assert!(
+            user_for_sign_in(&control, "stranger@example.com", None, None)
+                .unwrap()
+                .is_none()
+        );
+        let u = user_for_sign_in(&control, "boss@example.com", Some("Boss"), None)
             .unwrap()
             .unwrap();
         assert_eq!(u.role, "admin");
@@ -405,6 +486,150 @@ mod tests {
         (dir, c)
     }
 
+    fn allow_domain(c: &Connection, tenant: &str, domain: &str) {
+        let p = SignInPolicy {
+            policy: "domain".into(),
+            domain: Some(domain.into()),
+        };
+        set_sign_in_policy(c, tenant, &p).unwrap();
+    }
+
+    fn memberships_of(c: &Connection, email: &str) -> Vec<(String, String)> {
+        c.prepare(
+            "SELECT m.tenant_id, m.role FROM memberships m JOIN users u ON u.id = m.user_id
+             WHERE u.email = ?1 ORDER BY m.tenant_id",
+        )
+        .unwrap()
+        .query_map([email], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+    }
+
+    #[test]
+    fn a_verified_email_at_the_allowed_domain_joins_as_one_member_row() {
+        let (_d, c) = control_with_two_tenants();
+        assert_eq!(
+            sign_in_policy(&c, "t1").unwrap(),
+            SignInPolicy {
+                policy: "invited".into(),
+                domain: None
+            },
+            "invited only by default"
+        );
+        assert!(
+            user_for_sign_in(&c, "bob@example.com", None, Some("example.com"))
+                .unwrap()
+                .is_none()
+        );
+        allow_domain(&c, "t1", " Example.COM ");
+        let u = user_for_sign_in(&c, "Bob@Example.com", Some("Bob"), Some("Example.COM"))
+            .unwrap()
+            .unwrap();
+        assert_eq!((u.tenant_id.as_str(), u.role.as_str()), ("t1", "member"));
+        user_for_sign_in(&c, "bob@example.com", None, Some("example.com")).unwrap();
+        assert_eq!(
+            memberships_of(&c, "bob@example.com"),
+            vec![("t1".to_owned(), "member".to_owned())],
+            "signing in again adds no second row"
+        );
+    }
+
+    #[test]
+    fn outside_look_alike_and_no_hosted_domain_are_refused() {
+        let (_d, c) = control_with_two_tenants();
+        allow_domain(&c, "t1", "example.com");
+        for (email, hd) in [
+            ("bob@example.com", None),
+            ("bob@example.com", Some("other.com")),
+            ("bob@evil-example.com", Some("example.com")),
+            ("bob@other.com", Some("other.com")),
+            ("bob@evil-example.com", Some("evil-example.com")),
+            ("bob@mail.example.com", Some("mail.example.com")),
+            ("bob@example.com.evil.io", Some("example.com.evil.io")),
+            ("bob@notexample.com", Some("notexample.com")),
+            ("example.com", Some("example.com")),
+        ] {
+            assert!(
+                user_for_sign_in(&c, email, None, hd).unwrap().is_none(),
+                "{email} hd={hd:?}"
+            );
+        }
+        let users: i64 = c
+            .query_row("SELECT count(*) FROM users", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(users, 0, "a refusal creates nothing");
+        let off = SignInPolicy {
+            policy: "invited".into(),
+            domain: Some("example.com".into()),
+        };
+        set_sign_in_policy(&c, "t1", &off).unwrap();
+        assert!(
+            user_for_sign_in(&c, "bob@example.com", None, Some("example.com"))
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn domain_rule_adds_workspaces_and_keeps_an_invited_role() {
+        let (_d, c) = control_with_two_tenants();
+        allow_domain(&c, "t1", "example.com");
+        allow_domain(&c, "t2", "example.com");
+        c.execute(
+            "INSERT INTO workspace_invites (email, tenant_id, role, created_at) VALUES ('amy@example.com', 't2', 'admin', ?1)",
+            [now_ms()],
+        )
+        .unwrap();
+        user_for_sign_in(&c, "amy@example.com", None, Some("example.com")).unwrap();
+        assert_eq!(
+            memberships_of(&c, "amy@example.com"),
+            vec![
+                ("t1".to_owned(), "member".to_owned()),
+                ("t2".to_owned(), "admin".to_owned())
+            ]
+        );
+    }
+
+    #[test]
+    fn the_sign_in_rule_is_validated() {
+        let (_d, c) = control_with_two_tenants();
+        for (policy, domain, err) in [
+            ("anyone", None, "policy must be invited or domain"),
+            ("domain", None, "domain must look like example.com"),
+            (
+                "domain",
+                Some("example"),
+                "domain must look like example.com",
+            ),
+            (
+                "domain",
+                Some("a@example.com"),
+                "domain must look like example.com",
+            ),
+            (
+                "domain",
+                Some("-x.com"),
+                "domain must look like example.com",
+            ),
+            (
+                "invited",
+                Some("bad domain.com"),
+                "domain must look like example.com",
+            ),
+        ] {
+            let p = SignInPolicy {
+                policy: policy.into(),
+                domain: domain.map(Into::into),
+            };
+            assert_eq!(
+                set_sign_in_policy(&c, "t1", &p).unwrap_err().to_string(),
+                err
+            );
+        }
+        assert_eq!(sign_in_policy(&c, "t1").unwrap().policy, "invited");
+    }
+
     #[test]
     fn upgrade_keeps_workspace_role_and_session() {
         let dir = tempfile::tempdir().unwrap();
@@ -430,7 +655,9 @@ mod tests {
             .unwrap();
         assert_eq!(n, 2);
         // The old invite is still there, copied, and can be accepted.
-        let u = user_for_sign_in(&c, "c@x.com", None).unwrap().unwrap();
+        let u = user_for_sign_in(&c, "c@x.com", None, None)
+            .unwrap()
+            .unwrap();
         assert_eq!((u.tenant_id.as_str(), u.role.as_str()), ("t2", "member"));
     }
 
@@ -443,7 +670,9 @@ mod tests {
             [now - 1000],
         )
         .unwrap();
-        let u = user_for_sign_in(&c, "a@x.com", None).unwrap().unwrap();
+        let u = user_for_sign_in(&c, "a@x.com", None, None)
+            .unwrap()
+            .unwrap();
         assert_eq!(u.tenant_id, "t1");
         // A second invite arrives; t1 stays current while it is users.tenant_id.
         c.execute(
@@ -451,12 +680,16 @@ mod tests {
             [now],
         )
         .unwrap();
-        let u = user_for_sign_in(&c, "a@x.com", None).unwrap().unwrap();
+        let u = user_for_sign_in(&c, "a@x.com", None, None)
+            .unwrap()
+            .unwrap();
         assert_eq!((u.tenant_id.as_str(), u.role.as_str()), ("t1", "admin"));
         // Switching (done by a later ticket) sets users.tenant_id; the next sign-in lands there.
         c.execute("UPDATE users SET tenant_id = 't2' WHERE id = ?1", [&u.id])
             .unwrap();
-        let u = user_for_sign_in(&c, "a@x.com", None).unwrap().unwrap();
+        let u = user_for_sign_in(&c, "a@x.com", None, None)
+            .unwrap()
+            .unwrap();
         assert_eq!((u.tenant_id.as_str(), u.role.as_str()), ("t2", "member"));
         let sid = create_session(&c, &u.id, 60_000).unwrap();
         assert_eq!(user_for_session(&c, &sid).unwrap().unwrap().tenant_id, "t2");
@@ -468,14 +701,16 @@ mod tests {
             [old],
         )
         .unwrap();
-        assert!(user_for_sign_in(&c, "new@x.com", None).unwrap().is_none());
+        assert!(user_for_sign_in(&c, "new@x.com", None, None)
+            .unwrap()
+            .is_none());
         // An expired invite for an existing person adds nothing.
         c.execute(
             "INSERT INTO workspace_invites (email, tenant_id, role, created_at) VALUES ('a@x.com', 't3', 'member', ?1)",
             [old],
         )
         .unwrap();
-        user_for_sign_in(&c, "a@x.com", None).unwrap();
+        user_for_sign_in(&c, "a@x.com", None, None).unwrap();
         let n: i64 = c
             .query_row(
                 "SELECT count(*) FROM memberships WHERE user_id = ?1",
@@ -521,8 +756,12 @@ mod tests {
             params![now_ms() - INVITE_TTL_MS - 1, now_ms()],
         )
         .unwrap();
-        assert!(user_for_sign_in(&c, "old@x.com", None).unwrap().is_none());
-        assert!(user_for_sign_in(&c, "new@x.com", None).unwrap().is_some());
+        assert!(user_for_sign_in(&c, "old@x.com", None, None)
+            .unwrap()
+            .is_none());
+        assert!(user_for_sign_in(&c, "new@x.com", None, None)
+            .unwrap()
+            .is_some());
     }
 
     #[test]
@@ -533,7 +772,9 @@ mod tests {
             [now_ms()],
         )
         .unwrap();
-        let u = user_for_sign_in(&c, "a@x.com", None).unwrap().unwrap();
+        let u = user_for_sign_in(&c, "a@x.com", None, None)
+            .unwrap()
+            .unwrap();
         let sid = create_session(&c, &u.id, 60_000).unwrap();
         assert!(user_for_session(&c, &sid).unwrap().is_some());
         c.execute("DELETE FROM memberships WHERE user_id = ?1", [&u.id])
@@ -553,7 +794,9 @@ mod tests {
         assert!(create_workspace(&c, dir.path(), "Beta", "nope").is_err());
         assert_eq!(tenant_ids(&c).unwrap(), vec![id.clone()]);
         // The admin invite works: signing in makes the person an admin of the new workspace.
-        let u = user_for_sign_in(&c, "boss@x.com", None).unwrap().unwrap();
+        let u = user_for_sign_in(&c, "boss@x.com", None, None)
+            .unwrap()
+            .unwrap();
         assert_eq!(
             (u.tenant_id.as_str(), u.role.as_str()),
             (id.as_str(), "admin")

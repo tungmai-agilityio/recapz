@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { cancelInvite, getDefaultShare, getMe, getMembers, inviteMember, putDefaultShare, removeMember, setMemberRole, Unauthorized, type DefaultShare, type InviteEmail, type Role } from '../api'
+import { cancelInvite, getDefaultShare, getMe, getMembers, getSignInPolicy, inviteMember, putDefaultShare, putSignInPolicy, removeMember, setMemberRole, Unauthorized, type DefaultShare, type InviteEmail, type Role } from '../api'
 import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
 import { Face } from '../ui/Face'
@@ -46,6 +46,42 @@ function DefaultSharing() {
           {s.label}
         </label>
       ))}
+    </fieldset>
+  )
+}
+
+function SignInRule() {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const q = useQuery({ queryKey: ['sign-in-policy'], queryFn: getSignInPolicy })
+  const [domain, setDomain] = useState<string | null>(null)
+  const [error, setError] = useState('')
+  const save = useMutation({
+    mutationFn: putSignInPolicy,
+    onSuccess: (r) => { qc.setQueryData(['sign-in-policy'], r); setDomain(null); setError(''); toast('Sign-in rule saved') },
+    onError: (e) => setError(reason(e, 'Could not save.')),
+  })
+  if (!q.data) return null
+  const shown = domain ?? q.data.domain ?? ''
+  const byDomain = q.data.policy === 'domain'
+  return (
+    <fieldset className="frame flex flex-col gap-2 text-sm" disabled={save.isPending}>
+      <legend className="font-semibold">Who can sign in</legend>
+      <p className="text-mute">Google sign-in only. No passwords are stored.</p>
+      <label className="flex items-start gap-2">
+        <input type="radio" name="sign-in" className="mt-1" checked={!byDomain} onChange={() => save.mutate({ policy: 'invited', domain: q.data.domain })} />
+        <span>Invited accounts only<span className="block text-xs text-mute">Recommended. Only invited Google accounts can join.</span></span>
+      </label>
+      <label className="flex items-start gap-2">
+        <input type="radio" name="sign-in" className="mt-1" checked={byDomain} onChange={() => shown && save.mutate({ policy: 'domain', domain: shown })} disabled={!shown && !byDomain} />
+        <span>Invited accounts, and anyone with a Google Workspace account at the domain below<span className="block text-xs text-mute">They join as Member. The domain must match exactly: sub-domains and look-alikes are refused.</span></span>
+      </label>
+      <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); save.mutate({ policy: q.data.policy, domain: shown }) }}>
+        <Field label="Allowed email domain" hint="Without the @, like company.com. Personal Google accounts never match." error={error}>
+          {(p) => <input {...p} className={inputClass} value={shown} onChange={(e) => { setDomain(e.target.value); setError('') }} placeholder="company.com" autoComplete="off" />}
+        </Field>
+        <Button type="submit" disabled={domain === null}>Save domain</Button>
+      </form>
     </fieldset>
   )
 }
@@ -128,6 +164,7 @@ export function Members() {
         )}
       </form>
       {me.data?.role === 'admin' && <DefaultSharing />}
+      {me.data?.role === 'admin' && <SignInRule />}
       {list.isError && !(list.error instanceof Unauthorized) && <p role="alert" className="text-sm text-bad">Could not load the members.</p>}
       {list.data && (
         <div className="frame">

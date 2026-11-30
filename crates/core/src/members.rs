@@ -119,6 +119,11 @@ pub fn invite(
     if member {
         return Err(Refused::AlreadyMember.into());
     }
+    // An invite is how an admin lets a removed person back in.
+    control.execute(
+        "DELETE FROM removed_members WHERE tenant_id = ?1 AND email = ?2",
+        params![tenant_id, email],
+    )?;
     control.execute(
         "INSERT INTO workspace_invites (email, tenant_id, role, invited_by, created_at) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT (email, tenant_id) DO UPDATE SET role = ?3, invited_by = ?4, created_at = ?5",
@@ -234,6 +239,11 @@ pub fn remove(
             "DELETE FROM sessions WHERE user_id = ?1
                AND COALESCE(tenant_id, (SELECT tenant_id FROM users WHERE id = ?1)) = ?2",
             params![user_id, tenant_id],
+        )?;
+        control.execute(
+            "INSERT OR REPLACE INTO removed_members (tenant_id, email, removed_at)
+             SELECT ?2, email, ?3 FROM users WHERE id = ?1",
+            params![user_id, tenant_id, now_ms()],
         )?;
         control.execute(
             "DELETE FROM memberships WHERE user_id = ?1 AND tenant_id = ?2",
@@ -391,6 +401,40 @@ mod tests {
             ),
             2
         );
+    }
+
+    #[test]
+    fn a_removed_member_stays_out_of_the_domain_rule_until_invited_again() {
+        use crate::db::{set_sign_in_policy, user_for_sign_in, SignInPolicy};
+        let dir = tempfile::tempdir().unwrap();
+        let (control, t1, _t2) = setup(dir.path());
+        let p = SignInPolicy {
+            policy: "domain".into(),
+            domain: Some("x.io".into()),
+        };
+        set_sign_in_policy(&control, "t1", &p).unwrap();
+        let in_t1 = |email: &str| -> i64 {
+            control
+                .query_row(
+                    "SELECT count(*) FROM memberships m JOIN users u ON u.id = m.user_id
+                     WHERE m.tenant_id = 't1' AND u.email = ?1",
+                    [email],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        };
+        remove(&control, &t1, dir.path(), "t1", "a", "b").unwrap();
+        user_for_sign_in(&control, "b@x.io", None, Some("x.io")).unwrap();
+        assert_eq!(in_t1("b@x.io"), 0, "removal sticks against the domain rule");
+        user_for_sign_in(&control, "new@x.io", None, Some("x.io")).unwrap();
+        assert_eq!(in_t1("new@x.io"), 1, "someone never removed still joins");
+
+        invite(&control, "t1", "a", "b@x.io", "member").unwrap();
+        user_for_sign_in(&control, "b@x.io", None, Some("x.io")).unwrap();
+        assert_eq!(in_t1("b@x.io"), 1, "an invite lets them back in");
+        remove(&control, &t1, dir.path(), "t1", "a", "b").unwrap();
+        user_for_sign_in(&control, "b@x.io", None, Some("x.io")).unwrap();
+        assert_eq!(in_t1("b@x.io"), 0, "removed again, out again");
     }
 
     #[test]

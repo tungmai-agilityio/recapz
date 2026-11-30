@@ -116,6 +116,18 @@ export const putDefaultShare = async (share: DefaultShare): Promise<{ share: Def
     method: 'PUT', headers: { 'content-type': 'application/json', ...csrf() }, body: JSON.stringify({ share }),
   }))).json()
 
+export interface SignInPolicy { policy: 'invited' | 'domain'; domain: string | null }
+
+/** Admin only. */
+export const getSignInPolicy = async (): Promise<SignInPolicy> =>
+  (await check(await fetch('/api/settings/sign-in-policy'))).json()
+
+/** Admin only. `domain` lets anyone with a Google-verified email at exactly that domain join as a member. */
+export const putSignInPolicy = async (p: SignInPolicy): Promise<SignInPolicy> =>
+  (await check(await fetch('/api/settings/sign-in-policy', {
+    method: 'PUT', headers: { 'content-type': 'application/json', ...csrf() }, body: JSON.stringify(p),
+  }))).json()
+
 export interface Usage {
   speech_micro_usd: number
   llm_micro_usd: number

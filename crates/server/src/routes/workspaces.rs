@@ -24,7 +24,7 @@ pub(super) async fn list(State(app): State<App>, jar: CookieJar) -> Res<Json<Vec
     let u = app.current_user(&jar).await?;
     let out = app
         .control(move |c| {
-            db::user_for_sign_in(c, &u.email, None)?;
+            db::user_for_sign_in(c, &u.email, None, None)?;
             let mut st = c.prepare(
                 "SELECT t.id, t.name, m.role FROM memberships m JOIN tenants t ON t.id = m.tenant_id
                  WHERE m.user_id = ?1 ORDER BY t.name, t.id",
