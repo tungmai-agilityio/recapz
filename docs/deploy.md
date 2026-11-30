@@ -1,10 +1,48 @@
-# Deploy (systemd)
+# Deploy
 
-**Status (2026-11-27):** running again on a new Droplet `recapz-dev` (Debian 13, 1 vCPU / 2 GB, 50 GB disk, Singapore `sgp1`, IP 143.198.199.104), sized for a one-person demo with 2 GB swap and `max_concurrent_calls = 1`. The `recapz` A record points at it (DNS only). Provisioned with `scripts/provision-host.sh`; release `v0.1.2-2fc71a3` installed by hand with `deploy-release.sh`; `scripts/smoke-deploy.sh` passed 6/6. The notetaker is signed in; no test Meet call has run on this host yet *(unverified)*. Recordings go to a private Cloudflare R2 bucket, untested with a real recording so far *(unverified)*. Offsite backups run daily to a separate R2 bucket (first snapshot and a test restore checked 2026-11-27). CI deploy is set for this host: the first CI deploy ran 2026-11-27 (`main-85f811d`, smoke test 6/6). Swap (2 GB) and `max_concurrent_calls = 1` are set because the host has 2 GB RAM. The previous Droplet (San Francisco) was deleted on 2026-11-24 with no data kept.
+Recapz supports two ways to host it, for different purposes. Both run the same binary with the same config keys; only where it runs and how it is started differ.
+
+| | Mac + Cloudflare Tunnel | Droplet / VPS (systemd) |
+|---|---|---|
+| For | personal use, demos, trying a release | a team, production |
+| Uptime | only while the Mac is on and awake | always on |
+| Cost | no server bill | the Droplet, billed hourly |
+| Start and update | `make host-install` (launchd agent, builds `origin/main`) | CI deploy (`make deploy`) or `scripts/bootstrap-host.sh` |
+| HTTPS | Cloudflare Tunnel | Caddy with a Let's Encrypt certificate |
+| Backups | copy the host folder yourself (no timer yet) | daily local and offsite timers |
+| Next to development | yes, own port, data and config | separate machine |
+
+Pick the Mac when one person needs a public URL cheaply; pick a Droplet when others rely on it being up.
+
+**Status (2026-11-30):** the Mac host is the one in use: `https://recapz.tungmai.com` goes through a Cloudflare Tunnel to Tung's Mac. `make host-install` has not yet been run end to end on that Mac *(unverified)*. No Droplet is running: `recapz-dev` (Singapore) was destroyed on 2026-11-30, so `make deploy` has no host to deploy to until one is rebuilt. The Droplet steps below were last run on 2026-11-27 and were not re-tested after the Mac host change *(unverified)*. While the Mac host serves the domain, point DNS back at a Droplet before using them.
+
+## Host on a Mac with Cloudflare Tunnel
+
+The hosted server runs as a launchd agent (`com.recapz.host`) next to `make dev` on the same Mac, with its own config, secrets, port and data:
+
+| | Development | Mac host |
+|---|---|---|
+| Config | `config.toml` | `config.host.toml` (copied into the host folder) |
+| Secrets | `.env` | `.env.host` (copied, mode 600) |
+| Port | `:8080`, web app on `:5173` | `127.0.0.1:8090` |
+| `base_url` | `http://localhost:5173` | `https://recapz.tungmai.com` |
+| Data, recordings, notetaker sign-in | `./data` | `~/Library/Application Support/Recapz/data` |
+| Code | your working tree | `origin/main`, built in a scratch copy |
+
+1. **Config:** `cp config.example.toml config.host.toml` (git-ignored) and set `base_url = "https://recapz.tungmai.com"`, `bind = "127.0.0.1:8090"`, `dev_login = false`, `bootstrap_admin_email`, the Google `client_id`, and any `[llm]`, `[storage]`, `[mail]` settings. Leave `data_dir = "./data"`: it resolves inside the host folder.
+2. **Secrets:** put the host's keys in `.env.host` (git-ignored, same `KEY=value` format as `.env`): `RECAPZ_SPEECH_KEY`, `RECAPZ_SECRET_KEY`, `RECAPZ_GOOGLE_CLIENT_SECRET`, `RECAPZ_LLM_KEY`, and the storage and mail logins you use. Edit the file in an editor, not on a command line.
+3. **Install or update:** `make host-install` builds `origin/main`, copies the binary, config and env into `~/Library/Application Support/Recapz`, (re)loads the agent and waits until the port answers. Run it again after each merge you want live.
+4. **Notetaker sign-in:** `make host-notetaker-login` once (the host has its own notetaker profile, separate from development).
+5. **Tunnel:** in the Cloudflare Tunnel's ingress, point `recapz.tungmai.com` at `http://127.0.0.1:8090` (the host's `bind`), never at Vite `:5173`.
+6. **Google sign-in:** one OAuth client with four authorised redirect URIs: `http://localhost:5173/auth/callback`, `http://localhost:5173/auth/calendar/callback`, `https://recapz.tungmai.com/auth/callback`, `https://recapz.tungmai.com/auth/calendar/callback`.
+
+Day to day: `make host-logs` follows the log, `make host-stop` stops the agent until the next login or `make host-install`. The agent restarts after a crash and starts at login. Backups are not automated on the Mac yet: copy the host folder (with the agent stopped) somewhere safe *(no timer; the backup scripts below are for the Droplet)*. The desktop app reaches the host with `make desktop-run TARGET=prod` or a `make desktop-dmg` build.
+
+## Host on a Droplet (systemd)
 
 On a fresh Debian 12 or 13 host, `sudo scripts/provision-host.sh` does the packages, user, directories, unit files, firewall and key-only SSH below; then continue from the config and env files. Debian, not Ubuntu: Ubuntu's `chromium` is a snap that breaks under the service's hardening *(unverified here)*.
 
-## Destroy and rebuild the Droplet
+### Destroy and rebuild the Droplet
 
 Destroying the Droplet saves cost (billing is hourly). What is lost and what to keep first:
 

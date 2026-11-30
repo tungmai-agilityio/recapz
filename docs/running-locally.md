@@ -24,6 +24,10 @@ make local
 
 Open http://localhost:5173. Without `[llm]` the app still transcribes but writes no reports.
 
+## Development next to the Mac host
+
+`make dev` and the hosted server (`make host-install`, `docs/deploy.md` "Host on a Mac with Cloudflare Tunnel") run on the same Mac without touching each other: development uses `config.toml`, `.env`, port `:8080` (web app `:5173`) and `./data`; the host uses its own copies of `config.host.toml` and `.env.host`, port `127.0.0.1:8090` and `~/Library/Application Support/Recapz/data`, including its own notetaker sign-in. Keep `base_url = "http://localhost:5173"` here; the public URL belongs only in `config.host.toml`. Sign-in cookies do not clash because the two run on different hosts.
+
 ## Desktop app against your local server (macOS)
 
 With `make local` running, `make desktop-run` builds the macOS app for `http://localhost:5173`, quits a running Recapz, replaces `/Applications/Recapz.app` with the new build and opens it.
