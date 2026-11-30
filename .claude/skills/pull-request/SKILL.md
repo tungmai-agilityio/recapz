@@ -27,7 +27,7 @@ Ticket PRs merge through `ship-ticket`. For any other PR, merge only when all ho
 - Open, not draft, targets `main`, mergeable.
 - CI passes on the HEAD. No CI (no checks and no runs about 2 minutes after the last push) means the local PASS
   stands in.
-- Reviewer approved or every blocker is fixed (docs-only skips), size is within limits, conventions hold.
+- Reviewer approved or every critical and required finding is fixed (docs-only skips), size is within limits, conventions hold.
 - The change is not critical, and `scripts/automerge-check.sh` says `ELIGIBLE` for this HEAD, or gives only
   non-critical denylisted-path reasons that you name in the audit comment.
 
