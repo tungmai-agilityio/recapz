@@ -31,7 +31,7 @@ CARGO_TARGET_DIR=$target cargo build --release -p recapz-server --manifest-path 
 
 mkdir -p "$dir/bin" "$dir/logs" "$(dirname "$plist")"
 chmod 700 "$dir" # data, logs and the secret copies sit here
-cp "$target/release/recapz-server" "$dir/bin/recapz-server.new"
+cp "$target/release/recapz" "$dir/bin/recapz-server.new"
 mv "$dir/bin/recapz-server.new" "$dir/bin/recapz-server" # a rename: the running binary is never half-written
 install -m 600 "$config" "$dir/config.toml"
 install -m 600 "$envfile" "$dir/env"
