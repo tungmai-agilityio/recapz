@@ -11,7 +11,7 @@ A map of where things live, checked against the repository tree on 2026-11-25. F
 | Core | `crates/core` | Domain, control and per-tenant SQLite, additive migrations (`migrations/`), job queue (`jobs.rs`), pipeline jobs (`transcribe_job`, `label_job`, `report_job`, `index_job`, `archive_job`), search, documents, Ask history (`ask_history.rs`), usage and cap, retention, hard-delete (`purge.rs`) |
 | Speech | `crates/speech` | `Transcriber` trait, Deepgram batch (`deepgram.rs`) and streaming (`stream.rs`), upload decoding (`decode.rs`) |
 | LLM | `crates/llm` | `Provider` trait, OpenAI-compatible and Anthropic adapters, report and Ask prompts (`prompts/`, versioned) |
-| Notetaker | `crates/notetaker` | Browser driver for Google Meet, session rules, opt-out detection, WAV writer; no browser needed for its unit tests |
+| Notetaker | `crates/notetaker` | Browser driver for Google Meet, `ZoomDriver` for the Zoom sidecar (`zoom/`, protocol in its module doc; the sidecar itself is not in the repo yet: *unverified*), session rules, opt-out detection, WAV writer; no browser needed for its unit tests |
 | Eval | `crates/eval` | `cargo run -p eval`: speech word error rate, Ask, live-answer and report-prompt scoring (`eval report`). `eval ask <set.json> [--embedder hash\|hosted]` prints the pass rate at cosine cut-offs 0.0 to 0.6; each embedder owns its cut-off (`Embedder::min_similarity`, hash 0.2, hosted 0.2 until measured) |
 | Web | `web/` | React + Vite app: `src/pages`, shared primitives in `src/ui`, recording capture in `src/capture` |
 | Desktop | `desktop/` | Tauri 2 macOS app in its own Cargo workspace (CI never builds it): shell and sign-in (`main.rs`), Core Audio capture (`audio/`), microphone-holder detection (`detect.rs`), prompt window (`prompt.rs`, `ui/prompt.html`), tray dot (`dot.rs`), updater (`update.rs`) |
@@ -26,8 +26,10 @@ A map of where things live, checked against the repository tree on 2026-11-25. F
    dropped when the call ends.
 3. **After the call.** Jobs run in order: transcribe (batch, speaker labels), label, report (LLM), index (embeddings),
    then `ready`. Each step is a `jobs` row so a restart resumes.
-4. **Ask.** Search merges keyword and vector results over the meetings and documents the member may see, then the LLM
-   answers with citations.
+4. **Listen back.** `GET /api/meetings/{id}/audio` streams the original file; `?download=1` saves it (409 while live). Uploaded documents have their own page and original-file download (`docs/specs/document-view.md`).
+5. **Ask.** Search merges keyword and vector results over the meetings and documents the member may see, then the LLM
+   answers with citations. Each turn is saved per member (`ask_history.rs`) and shown under the question box.
+6. **Sharing.** A trigger on `meetings` applies the workspace's `default_share` setting to every new meeting, whichever route created it (`tenant_011.sql`).
 
 ## Storage
 
