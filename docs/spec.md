@@ -1,7 +1,6 @@
 # Recapz spec
 
-Recapz is a private meeting notetaker for teams. One server can hold several workspaces (one per team), and a person can belong to more than one and switch from the account menu. A notetaker joins Google Meet (Zoom has no
-join path yet; Zoom calls are recorded from the macOS app or uploaded), transcribes mixed Vietnamese and English with a hosted speech provider, writes a meeting report, and lets the team
+Recapz is a private meeting notetaker for teams. One server can hold several workspaces (one per team), and a person can belong to more than one and switch from the account menu. A notetaker joins Google Meet and, through a separate Zoom sidecar, Zoom (the server side is merged, `ZoomDriver` and the sidecar protocol in #720; the sidecar itself, deploy and the rest of M8, including #726, are still open, so a Zoom call is not joined yet: *unverified* on a real call; until then record from the macOS app or upload), transcribes mixed Vietnamese and English with a hosted speech provider, writes a meeting report, and lets the team
 search every meeting with cited answers. Everything ships as one Rust binary.
 
 ## Vocabulary
@@ -23,6 +22,8 @@ search every meeting with cited answers. Everything ships as one Rust binary.
 | Recording & privacy | Join rules, notetaker name/message, retention, purge one participant |
 
 Out of scope for v1: catch-up, talk stats, inbox digest, follow-ups, connections beyond calendar.
+
+Default sharing: an admin can set who sees new meetings besides their owner (`owner`, `attendees`, `workspace`; default `attendees`) with `GET`/`PUT /api/settings/default-share` (PUT admin only, CSRF); it applies to meetings created from then on and existing ones keep theirs (#739). A sign-in policy limited to an allowed email domain (#740) is planned and not built.
 
 Opt-out is required: anyone typing "opt out" in call chat makes the notetaker leave and the recording,
 transcript and report for that meeting are deleted.
@@ -66,6 +67,10 @@ Cookie session; tenant comes from the session. Every handler checks the member c
 - `POST /api/ask` (`question`, optional `from`, `to` as UTC dates and `speaker`; a filter keeps only meetings in that range where that person spoke, never widens access, and leaves documents out), documents, settings, usage, calendar connect. The list above is a guide, not exhaustive: the
   router is `crates/server/src/routes.rs`. Not found there on 2026-11-25: `GET /api/events`, participant purge (*unverified*: only a text search of `routes.rs`).
 
+## Zoom
+
+Zoom joins go through a sidecar process that runs the Zoom Meeting SDK, so the SDK never links into the server binary. `ZoomDriver` (`crates/notetaker/src/zoom/`) talks to it over a local WebSocket: JSON control messages (join, leave, admitted, chat, active speaker, errors) and 16 kHz mono audio frames, the participants' streams already mixed. Credentials stay in the sidecar's environment. Plan and open tickets: `docs/specs/zoom-notetaker.md`, `docs/decisions/zoom-join-path.md`.
+
 ## Language models
 
 Two adapters (Anthropic Messages, OpenAI-compatible Chat Completions) behind a `Provider` trait and a
@@ -86,6 +91,7 @@ backend cannot serve yet is hidden, never faked.
 ## Security
 
 Invite-only Google sign-in, no passwords. Cookies `HttpOnly`, `SameSite=Lax` (`Secure` behind HTTPS).
+Session ids are stored as SHA-256 hashes, so a leaked database cannot be replayed as cookies; legacy invites expire after 14 days. The Google client secret can come from `RECAPZ_GOOGLE_CLIENT_SECRET` (it wins over `config.toml`). Uploads stream to disk instead of memory. CI runs `cargo audit`. Caddy sends the CSP and frame headers, and the host, systemd units, offsite backups and the notetaker's virtual display and VNC are hardened (`docs/deploy.md`). Built in M20 (#661 to #670); not re-audited since (*unverified*).
 Permission checks in every query. Secrets never logged. Logs hold IDs, not transcript text.
 Deletes are hard deletes, including search rows and audio files. After a purge the database zeroes deleted rows, folds the search index and truncates the write-ahead log; a weekly job (19:00 to 22:00 UTC) vacuums each workspace database. A meeting can be deleted by its owner or
 by an admin, and not while it is joining, recording or processing.

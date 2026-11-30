@@ -8,6 +8,7 @@ Which document owns what. When two disagree, the one named here wins; fix the ot
 | Where code lives, data flow | `docs/architecture.md` |
 | Why a choice was made | `docs/decisions/` (index in its `README.md`) |
 | What a feature does and its tickets | `docs/specs/<feature>.md` (Status line says what merged) |
+| Feature specs: workspaces, Ask history, document view, audio download, Zoom notetaker | `docs/specs/workspaces.md`, `ask-history.md`, `document-view.md`, `audio-download.md`, `zoom-notetaker.md` |
 | Run it locally, desktop app against it | `docs/running-locally.md` |
 | Host, release, backups, macOS app release | `docs/deploy.md` |
 | Screens against the prototype | `docs/ui-parity.md`; canonical UI reference: https://claude.ai/artifact/KxQaWLV4L9kusPFz1eonzH |
