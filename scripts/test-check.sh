@@ -21,6 +21,8 @@ rust() { CHECK_FILES=$(printf '%s\n' "$@") FULL='' E2E='' scripts/check.sh --pla
 [ "$(rust crates/llm/src/a.rs crates/core/migrations/x.sql)" = "rust: cargo test --workspace" ] || { echo "core must test the workspace"; fail=1; }
 [ "$(rust Cargo.lock)" = "rust: cargo test --workspace" ] || { echo "Cargo.lock must test the workspace"; fail=1; }
 
+[ "$(CHECK_FILES=web/src/App.tsx scripts/check.sh --plan | grep '^web-lint:')" = "web-lint: pnpm -C web lint && pnpm -C web exec tsc -b" ] || { echo "web-lint must also run tsc -b"; fail=1; }
+
 [ "$(CHECK_FILES=docs/a.md FULL=1 E2E=1 scripts/check.sh --plan | cut -d: -f1 | tr '\n' ' ')" = "fmt clippy rust web-lint web-test guards desktop e2e " ] || { echo "FULL=1 E2E=1 must plan every suite"; fail=1; }
 
 # Verdicts with a stub cargo on a minimal PATH.
