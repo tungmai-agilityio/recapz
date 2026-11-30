@@ -136,6 +136,10 @@ pub fn router_with_mail(
             "/api/settings/default-share",
             get(get_default_share).put(put_default_share),
         )
+        .route(
+            "/api/settings/sign-in-policy",
+            get(get_sign_in_policy).put(put_sign_in_policy),
+        )
         .route("/api/usage", get(get_usage))
         .route("/api/notetaker/status", get(get_notetaker_status))
         .route("/api/workspaces", get(workspaces::list))
@@ -390,11 +394,19 @@ impl App {
             .ok_or(ApiError::Unauthorized)
     }
 
-    async fn sign_in(&self, jar: CookieJar, email: String, name: Option<String>) -> Res<CookieJar> {
+    /// `email_verified` is what Google said; only a verified email can join through a workspace's domain rule.
+    async fn sign_in(
+        &self,
+        jar: CookieJar,
+        email: String,
+        name: Option<String>,
+        email_verified: bool,
+    ) -> Res<CookieJar> {
         let secure = self.secure();
         let sid = self
             .control(move |c| {
-                let Some(u) = db::user_for_sign_in(c, &email, name.as_deref())? else {
+                let Some(u) = db::user_for_sign_in(c, &email, name.as_deref(), email_verified)?
+                else {
                     return Ok(None);
                 };
                 Ok(Some(db::create_session(c, &u.id, SESSION_TTL_MS)?))
@@ -507,7 +519,7 @@ async fn google_callback(
         return desktop_auth::finish(&app, jar, info.email, info.name).await;
     }
     let jar = jar.remove(Cookie::build(OAUTH_STATE_COOKIE).path("/auth").build());
-    let jar = app.sign_in(jar, info.email, info.name).await?;
+    let jar = app.sign_in(jar, info.email, info.name, true).await?;
     Ok((jar, Redirect::to("/")).into_response())
 }
 
@@ -524,7 +536,7 @@ async fn dev_login(
     if !app.cfg.dev_login {
         return Err(ApiError::Forbidden);
     }
-    app.sign_in(jar, b.email, None).await
+    app.sign_in(jar, b.email, None, false).await
 }
 
 async fn logout(State(app): State<App>, jar: CookieJar) -> Res<CookieJar> {
@@ -755,6 +767,59 @@ async fn put_default_share(
     })
     .await??;
     Ok(Json(body))
+}
+
+#[derive(Serialize, Deserialize)]
+struct SignInPolicyBody {
+    /// `invited` or `domain`.
+    policy: String,
+    domain: Option<String>,
+}
+
+impl From<db::SignInPolicy> for SignInPolicyBody {
+    fn from(p: db::SignInPolicy) -> Self {
+        Self {
+            policy: p.policy,
+            domain: p.domain,
+        }
+    }
+}
+
+/// Admin only, like the PUT: the rule is not shown to members.
+async fn get_sign_in_policy(State(app): State<App>, jar: CookieJar) -> Res<Json<SignInPolicyBody>> {
+    let u = app.current_user(&jar).await?;
+    if u.role != "admin" {
+        return Err(ApiError::Denied("only an admin can see the sign-in rule"));
+    }
+    let p = app
+        .control(move |c| db::sign_in_policy(c, &u.tenant_id))
+        .await?;
+    Ok(Json(p.into()))
+}
+
+/// Admin only. `domain` lets anyone with a Google-verified email at exactly that domain join as a member.
+async fn put_sign_in_policy(
+    State(app): State<App>,
+    jar: CookieJar,
+    Json(body): Json<SignInPolicyBody>,
+) -> Res<Json<SignInPolicyBody>> {
+    let u = app.current_user(&jar).await?;
+    if u.role != "admin" {
+        return Err(ApiError::Denied("only an admin can change who can sign in"));
+    }
+    let p = db::SignInPolicy {
+        policy: body.policy,
+        domain: body.domain,
+    }
+    .cleaned()
+    .map_err(ApiError::BadRequest)?;
+    let saved = app
+        .control(move |c| {
+            db::set_sign_in_policy(c, &u.tenant_id, &p)?;
+            db::sign_in_policy(c, &u.tenant_id)
+        })
+        .await?;
+    Ok(Json(saved.into()))
 }
 
 #[derive(Serialize)]

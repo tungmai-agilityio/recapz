@@ -18,12 +18,12 @@ search every meeting with cited answers. Everything ships as one Rust binary.
 | Recorder bar | In the live view of the tab that is recording: elapsed time, input levels, Stop, Stop and discard |
 | Desktop app | macOS app (Tauri) that opens the web app and records the Mac's system audio plus microphone; asks "Record this meeting?" when a call app starts using the microphone (`docs/specs/desktop-app.md`, `docs/specs/meeting-detection.md`) |
 | Upload | Process an audio or video file the notetaker did not record |
-| Members | Google sign-in; admins invite by email, remove people, change roles |
+| Members | Google sign-in; admins invite by email (or allow one email domain), remove people, change roles |
 | Recording & privacy | Join rules, notetaker name/message, retention, purge one participant |
 
 Out of scope for v1: catch-up, talk stats, inbox digest, follow-ups, connections beyond calendar.
 
-Default sharing: an admin can set who sees new meetings besides their owner (`owner`, `attendees`, `workspace`; default `attendees`) with `GET`/`PUT /api/settings/default-share` (PUT admin only, CSRF); it applies to meetings created from then on and existing ones keep theirs (#739). A sign-in policy limited to an allowed email domain (#740) is planned and not built.
+Default sharing: an admin can set who sees new meetings besides their owner (`owner`, `attendees`, `workspace`; default `attendees`) with `GET`/`PUT /api/settings/default-share` (PUT admin only, CSRF); it applies to meetings created from then on and existing ones keep theirs (#739). Sign-in policy (#740): per workspace, `GET`/`PUT /api/settings/sign-in-policy` (both admin only, PUT needs CSRF) with `policy` `invited` (default) or `domain` plus `domain` (a bare lowercase domain such as `example.com`). With `domain`, a Google-verified email whose domain is exactly that one signs in without an invite and joins that workspace as a member (every workspace that allows the domain; an invite's role wins when both apply). Unverified emails, sub-domains and look-alikes such as `evil-example.com` are refused. Removing a member does not block them from joining again by domain: turn the rule off or remove the domain first. The rule lives on the control database `tenants` row (`control_005`).
 
 Opt-out is required: anyone typing "opt out" in call chat makes the notetaker leave and the recording,
 transcript and report for that meeting are deleted.
@@ -49,7 +49,7 @@ Uploads start at `uploaded` and enter the pipeline at `transcribing`.
 
 Cookie session; tenant comes from the session. Every handler checks the member can see the meeting.
 
-- `GET /auth/google`, `GET /auth/callback`, `POST /auth/logout` — Google sign-in, invite-only
+- `GET /auth/google`, `GET /auth/callback`, `POST /auth/logout` — Google sign-in, invite-only unless the workspace allows an email domain (#740)
 - `GET /auth/desktop`, `POST /auth/desktop/exchange` — sign-in for the macOS app through the system browser
 - `GET /api/me`, `GET /api/meetings`, `GET /api/meetings/upcoming`, `POST /api/meetings/join`, `POST /api/uploads`,
   `POST /api/recordings`, `GET /api/health`
@@ -90,7 +90,7 @@ backend cannot serve yet is hidden, never faked.
 
 ## Security
 
-Invite-only Google sign-in, no passwords. Cookies `HttpOnly`, `SameSite=Lax` (`Secure` behind HTTPS).
+Invite-only Google sign-in (or, when an admin allows it, a verified email at one exact domain), no passwords. Cookies `HttpOnly`, `SameSite=Lax` (`Secure` behind HTTPS).
 Session ids are stored as SHA-256 hashes, so a leaked database cannot be replayed as cookies; legacy invites expire after 14 days. The Google client secret can come from `RECAPZ_GOOGLE_CLIENT_SECRET` (it wins over `config.toml`). Uploads stream to disk instead of memory. CI runs `cargo audit`. Caddy sends the CSP and frame headers, and the host, systemd units, offsite backups and the notetaker's virtual display and VNC are hardened (`docs/deploy.md`). Built in M20 (#661 to #670); not re-audited since (*unverified*).
 Permission checks in every query. Secrets never logged. Logs hold IDs, not transcript text.
 Deletes are hard deletes, including search rows and audio files. After a purge the database zeroes deleted rows, folds the search index and truncates the write-ahead log; a weekly job (19:00 to 22:00 UTC) vacuums each workspace database. A meeting can be deleted by its owner or

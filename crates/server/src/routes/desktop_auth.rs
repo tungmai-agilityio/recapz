@@ -90,7 +90,7 @@ pub(super) async fn finish(
     name: Option<String>,
 ) -> Res<Response> {
     let user = app
-        .control(move |c| db::user_for_sign_in(c, &email, name.as_deref()))
+        .control(move |c| db::user_for_sign_in(c, &email, name.as_deref(), true))
         .await?
         .ok_or(ApiError::Forbidden)?;
     let state = jar
