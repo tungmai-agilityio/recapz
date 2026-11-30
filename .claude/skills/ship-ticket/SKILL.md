@@ -9,7 +9,7 @@ One ticket, one PR, from claim to merge without asking the maintainer anything a
 tool. The delivery pipeline doc ("Autonomy and escalation", "Merge") is the rulebook for deciding, merging and
 escalating; this skill is the order of work. The ticket is the plan: do not write another one.
 
-**Never stop for** a failure under the retry caps, a reviewer nit, a point the ticket, spec, decisions or code
+**Never stop for** a failure under the retry caps, an optional or nit review finding, a point the ticket, spec, decisions or code
 settles, CI that reports nothing, or a denylisted-path reason on a non-critical change.
 
 ## 1. Claim
@@ -33,10 +33,12 @@ settles, CI that reports nothing, or a denylisted-path reason on a non-critical 
 
 Every new commit restarts this loop; a PASS or APPROVE counts only for the HEAD it names. Docs-only skips it.
 
-1. `test-runner` with the worktree and the ticket's Testing scope. On FAIL fix the code, never the test.
+1. `make check` in the worktree (`FULL=1` or `E2E=1` when the ticket's Testing scope asks for it); read the log it names for a failure. On FAIL fix the code, never the test.
    **Max 3 failed fix cycles.** A non-reproducing infrastructure failure is re-run once and not counted.
-2. On PASS with `Dirty: no`, `code-reviewer` with the ticket number and the PASS report. Fix blockers and go back
-   to 1; fix a nit only if trivial. **Max 2 CHANGES REQUESTED rounds.**
+2. On PASS with `Dirty: no`, `code-reviewer` with the ticket number and the PASS report. Pick its model by your own
+   risk grade (step 5 rules): `high` → pass `model: opus` (effort stays medium); `low` → the agent's default. If a default review
+   returns `Risk: high`, review the same HEAD again with `model: opus`; that verdict counts. Fix critical and required findings and
+   go back to 1; fix an optional or nit finding only if trivial. **Max 2 CHANGES REQUESTED rounds.**
 3. Done at `APPROVE` with `Risk:` and `Reviewed:` for the current HEAD.
 
 ## 4. Open the PR and watch CI
