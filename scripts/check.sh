@@ -55,7 +55,7 @@ cmd() {
     rust) echo "cargo test $rust_target" ;;
     web-lint) echo "pnpm -C web lint" ;;
     web-test) echo "pnpm -C web test" ;;
-    guards) for s in scripts/test-*.sh; do printf '%s && ' "$s"; done; echo true ;;
+    guards) echo 'rc=0; for s in scripts/test-*.sh; do "$s" || rc=1; done; exit $rc' ;; # every guard runs even after one fails
     desktop) echo "make desktop-check" ;;
     e2e) echo "pnpm -C web e2e" ;;
   esac
