@@ -71,7 +71,7 @@ ticket missing a required label.
 
 ## Ship
 
-- Sequence per ticket: implement, `make check`, `code-reviewer`, PR. The existing test and review helpers are reused; the reviewer
+- Sequence per ticket: implement, `make check`, `code-reviewer`, PR. The existing review helper is reused; the reviewer
   also checks the diff against the ticket's acceptance list and grades risk.
 - **Parallel work:** `ship-ticket` works in its own worktree (it creates one when started in the main checkout). It claims a ticket by setting
   `status:in-progress` and refuses one whose `touches:` overlap another `in-progress` ticket. At most 3 at once.
