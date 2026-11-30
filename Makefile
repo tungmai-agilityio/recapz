@@ -9,15 +9,16 @@ local:
 
 # The hosted server on this Mac, next to `make dev`: a launchd agent (com.recapz.host) running origin/main with
 # config.host.toml and .env.host, data in HOST_DIR (see docs/deploy.md).
-HOST_DIR = $(HOME)/Library/Application Support/Recapz
+HOST_DIR = $(or $(RECAPZ_HOST_DIR),$(HOME)/Library/Application Support/Recapz)
 host-install:
 	./scripts/host-install.sh
+# Stops it until the next login or host-install (the plist stays in ~/Library/LaunchAgents).
 host-stop:
 	launchctl bootout gui/$$(id -u)/com.recapz.host
 host-logs:
 	tail -f "$(HOST_DIR)/logs/recapz.log"
 host-notetaker-login:
-	cd "$(HOST_DIR)" && RECAPZ_CONFIG=./config.toml ./bin/recapz-server notetaker-login
+	cd "$(HOST_DIR)" && set -a && . ./env && set +a && RECAPZ_CONFIG=./config.toml ./bin/recapz-server notetaker-login
 
 # Sign the notetaker's Google account in (opens a browser window), or delete that sign-in.
 notetaker-login notetaker-logout:

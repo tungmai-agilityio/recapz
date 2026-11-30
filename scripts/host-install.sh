@@ -30,6 +30,7 @@ target=$HOME/Library/Caches/Recapz/host-target
 CARGO_TARGET_DIR=$target cargo build --release -p recapz-server --manifest-path "$src/Cargo.toml"
 
 mkdir -p "$dir/bin" "$dir/logs" "$(dirname "$plist")"
+chmod 700 "$dir" # data, logs and the secret copies sit here
 cp "$target/release/recapz-server" "$dir/bin/recapz-server.new"
 mv "$dir/bin/recapz-server.new" "$dir/bin/recapz-server" # a rename: the running binary is never half-written
 install -m 600 "$config" "$dir/config.toml"
@@ -45,6 +46,8 @@ cat >"$plist" <<EOF
   <key>WorkingDirectory</key><string>$dir</string>
   <key>ProgramArguments</key>
   <array><string>/bin/sh</string><string>-c</string><string>set -a; . ./env; set +a; RECAPZ_CONFIG=./config.toml exec ./bin/recapz-server</string></array>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>StandardOutPath</key><string>$dir/logs/recapz.log</string>
@@ -53,10 +56,12 @@ cat >"$plist" <<EOF
 </plist>
 EOF
 plutil -lint -s "$plist"
-launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
+svc=gui/$(id -u)/$label
+launchctl bootout "$svc" 2>/dev/null || true
+for _ in $(seq 1 20); do launchctl print "$svc" >/dev/null 2>&1 || break; sleep 0.5; done # bootout returns before unload ends
 launchctl bootstrap "gui/$(id -u)" "$plist"
 
-port=$(awk -F'"' '/^bind/{split($2, a, ":"); print a[2]}' "$dir/config.toml")
+port=$(awk -F'"' '/^bind[[:space:]]*=/{split($2, a, ":"); print a[2]}' "$dir/config.toml")
 for _ in $(seq 1 30); do
   curl -sf -o /dev/null "http://127.0.0.1:${port:-8090}/" && { echo "host running main $(git rev-parse --short origin/main) on 127.0.0.1:${port:-8090}"; exit 0; }
   sleep 1
