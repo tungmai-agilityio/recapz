@@ -57,7 +57,7 @@ What already exists:
   'browser'` and the usage-cap rules carry over. The server only validates `mode`: "Meeting app" sends `"tab"`
   and "In-room" sends `"room"`.
 - **Sign-in through the system browser:** Google blocks OAuth inside embedded webviews (`disallowed_useragent`).
-  The app opens Google sign-in in the default browser. The server then redirects to `recapz://signed-in?code=…`
+  The app opens Google sign-in in the default browser. The server then answers with a short page that opens `recapz://signed-in?code=…`
   with a one-time code (single use, 60 s TTL, stored hashed), and the webview exchanges that code for the normal
   session cookie. This is the only new server code.
 - **IPC limited to one origin:** the Tauri capability allows remote IPC only from `base_url`, and only for the
@@ -110,8 +110,13 @@ What already exists:
 | 4 (#347) | feat(web): record in the desktop app | web | 3b | `web/src/capture/`, `web/src/pages/Record*.tsx`, `docs/spec.md`, `docs/ui-parity.md` | small | `pnpm -C web test`, lint, manual flow in the app |
 | 5 (#348) | chore(deploy): build the macOS app locally and attach it to the release | deploy | 2 | `Makefile`, `.claude/skills/release/`, `docs/deploy.md` | small | `make desktop-dmg` on the maintainer's Mac |
 
-1. `GET /auth/desktop` runs the normal Google sign-in in the system browser, then redirects to
-   `recapz://signed-in?code=…&state=…` (the app's own random `state`, passed in as `/auth/desktop?state=`).
+1. `GET /auth/desktop` runs the normal Google sign-in in the system browser, then answers with a small HTML page
+   (200, `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, no cookie) that opens
+   `recapz://signed-in?code=…&state=…` at once (the app's own random `state`, passed in as `/auth/desktop?state=`),
+   says "Signed in to Recapz. You can close this tab and go back to the app." and has an "Open Recapz" link to the
+   same deep link for when the browser asked and the member pressed Cancel. The tab cannot close itself: the app
+   opened it, so `window.close()` is blocked (#756). The page uses the Daylight colors and follows the browser's
+   light or dark setting, because the saved skin lives in the app's web view (#756).
    `POST /auth/desktop/exchange` (same-origin, code and state must match; exempt from the CSRF guard so an
    expired session cookie left in the app's web view cannot block signing in again, #754) swaps the code for the
    usual session cookie. Codes are hashed, single use and expire after 60 s. Critical by `CLAUDE.md`:
