@@ -1,5 +1,6 @@
 //! Starts the notetaker for real: every 15 s it books calendar events that are about to start,
-//! claims `scheduled` meetings (capped), and runs each call in its own task with a Meet driver.
+//! claims `scheduled` meetings (capped), and runs each call in its own task with a Meet driver
+//! (or the Zoom driver, only when `RECAPZ_ZOOM_SIDECAR_URL` names a sidecar).
 //! The rules for one call (what ends it, what status it leaves) are in `notetaker`.
 use crate::notetaker::{claim_scheduled, fail, recover, run_meeting, salvage};
 use anyhow::Result;
@@ -20,8 +21,10 @@ use std::{
     time::Duration,
 };
 
-/// Where the Zoom sidecar listens unless `RECAPZ_ZOOM_SIDECAR_URL` says otherwise.
-const ZOOM_SIDECAR_URL: &str = "ws://127.0.0.1:9077";
+/// Why a Zoom meeting fails while no Zoom sidecar ships (the join route is open, #736). Members see it.
+pub const ZOOM_NOT_SUPPORTED: &str =
+    "zoom_not_supported: the notetaker cannot join Zoom calls yet. \
+Record them with the desktop app or upload the recording.";
 const TICK: Duration = Duration::from_secs(15);
 /// A calendar event is booked this long before it starts, so the notetaker is in the lobby on time.
 const LEAD_MS: i64 = 60_000;
@@ -154,6 +157,13 @@ pub fn cannot_start(data_dir: &Path, display: bool) -> Option<&'static str> {
     }
 }
 
+/// The Zoom sidecar's `ws://` address. Only a set `RECAPZ_ZOOM_SIDECAR_URL` opts in; otherwise the
+/// meeting fails up front with [`ZOOM_NOT_SUPPORTED`] instead of a dropped call.
+fn zoom_sidecar_url(var: Option<String>) -> Result<String, &'static str> {
+    var.filter(|v| !v.trim().is_empty())
+        .ok_or(ZOOM_NOT_SUPPORTED)
+}
+
 async fn call(s: Arc<Settings>, tenant: String, id: String, url: String) {
     let display = profile::display_available(
         std::env::var("DISPLAY").ok().as_deref(),
@@ -173,10 +183,14 @@ async fn call(s: Arc<Settings>, tenant: String, id: String, url: String) {
             &recapz_core::settings::notetaker_name(&c)?,
         );
         if platform == "zoom" {
+            let sidecar_url = match zoom_sidecar_url(std::env::var("RECAPZ_ZOOM_SIDECAR_URL").ok())
+            {
+                Ok(u) => u,
+                Err(why) => return fail(&c, &s.data_dir, &tenant, &id, why),
+            };
             // The sidecar holds the Zoom credentials in its own environment; none pass through here.
             let mut driver = ZoomDriver::new(ZoomConfig {
-                sidecar_url: std::env::var("RECAPZ_ZOOM_SIDECAR_URL")
-                    .unwrap_or_else(|_| ZOOM_SIDECAR_URL.into()),
+                sidecar_url,
                 name: recapz_core::settings::notetaker_name(&c)?,
                 notice,
             });
@@ -536,6 +550,17 @@ mod tests {
             Some("notetaker_no_display")
         );
         assert_eq!(cannot_start(dir.path(), true), None);
+    }
+
+    #[test]
+    fn a_zoom_call_without_a_configured_sidecar_fails_with_a_clear_reason() {
+        assert!(ZOOM_NOT_SUPPORTED.starts_with("zoom_not_supported: "));
+        assert_eq!(zoom_sidecar_url(None), Err(ZOOM_NOT_SUPPORTED));
+        assert_eq!(zoom_sidecar_url(Some(" ".into())), Err(ZOOM_NOT_SUPPORTED));
+        assert_eq!(
+            zoom_sidecar_url(Some("ws://127.0.0.1:9077".into())),
+            Ok("ws://127.0.0.1:9077".to_string())
+        );
     }
 
     #[test]
