@@ -1,6 +1,6 @@
 # Zoom notetaker
 
-Status: **paused** (Meeting SDK route blocked by Zoom's bot policy, 2026-11-30; RTMS go / no-go pending, see open questions)
+Status: **closed, not shipped** (2026-11-30). Zoom's Meeting SDK does not support bots and RTMS needs a paid plan the maintainer declined. Zoom is recorded with the macOS app or by upload; Zoom meetings sent to the notetaker fail with `zoom_not_supported`. Tickets 4-7 and 9 are closed. Kept as a record.
 Intent: #693
 
 ## Problem
@@ -68,4 +68,4 @@ Answered on 2026-11-28 (ticket #719), details in `docs/decisions/zoom-join-path.
 - Account owner: the maintainer's personal Zoom developer account (transfer risk noted). Unlisted app for internal use: unverified.
 - External meetings: not required in v1, own-team meetings only. App review not started and not needed for v1.
 - Raw-data permission: host approval per meeting is unverified in official docs; the Meetings API join token for local recording may avoid it. Verify in a spike before ticket 4.
-- Confirmed 2026-11-30 (#736): the official Linux Meeting SDK page says the SDK does not support bots or AI notetakers and points to RTMS. Tickets 4-7 (#721-#724) are paused. RTMS fits technically (per-participant audio with names, no bot) but is not supported on Zoom's free plan; it needs a paid plan plus Developer Pack credits (price unverified, waiting on Zoom sales). Details in `docs/decisions/zoom-join-path.md`.
+- Confirmed 2026-11-30 (#736): the official Linux Meeting SDK page says the SDK does not support bots or AI notetakers and points to RTMS. Tickets 4-7 (#721-#724) are paused. RTMS fits technically (per-participant audio with names, no bot) but is not supported on Zoom's free plan; it needs a paid plan plus Developer Pack credits (price unverified). The maintainer declined the paid route on 2026-11-30, so there is no Zoom bot. Details in `docs/decisions/zoom-join-path.md`.
