@@ -230,7 +230,9 @@ pub fn router_with_mail(
 /// Double-submit CSRF check on every state-changing request that carries a session: the
 /// `x-csrf-token` header must equal the `recapz_csrf` cookie, and a browser `Origin`, when sent,
 /// must be this site. Requests without a session cookie have nothing to forge and fall through
-/// to the usual 401 (sign-in itself is one of them).
+/// to the usual 401 (sign-in itself is one of them). The desktop code exchange is exempt: it checks the
+/// Origin itself and its one-time code is bound to the app's random state, and a stale session cookie in
+/// the app's web view must not block signing in again.
 // ponytail: the token is a random cookie value, not bound to the session id; bind it if sibling
 // subdomains ever share this cookie jar.
 async fn csrf_guard(
@@ -239,7 +241,9 @@ async fn csrf_guard(
     next: axum::middleware::Next,
 ) -> Response {
     use axum::http::Method;
-    if matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS) {
+    if matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS)
+        || req.uri().path() == "/auth/desktop/exchange"
+    {
         return next.run(req).await;
     }
     let jar = CookieJar::from_headers(req.headers());
