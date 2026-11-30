@@ -36,6 +36,7 @@ jobs:
       - run: ./scripts/test-automerge.sh
       - run: ./scripts/test-deploy-recv.sh
       - run: ./scripts/test-health.sh
+      - run: ./scripts/test-check.sh
   rust:
     needs: changes
     runs-on: ubuntu-latest
