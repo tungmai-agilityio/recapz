@@ -2,7 +2,7 @@
 use axum::{
     body::Body,
     extract::Form,
-    http::{header, Request, StatusCode},
+    http::{header, HeaderMap, Request, StatusCode},
     routing::{get, post},
     Json, Router,
 };
@@ -76,6 +76,7 @@ struct Reply {
     status: StatusCode,
     location: Option<String>,
     cookies: Vec<String>,
+    headers: HeaderMap,
     body: String,
 }
 
@@ -92,6 +93,7 @@ async fn send(app: &Router, req: Request<Body>) -> Reply {
         .iter()
         .map(|v| v.to_str().unwrap().split(';').next().unwrap().to_owned())
         .collect();
+    let headers = res.headers().clone();
     let body = axum::body::to_bytes(res.into_body(), usize::MAX)
         .await
         .unwrap();
@@ -99,6 +101,7 @@ async fn send(app: &Router, req: Request<Body>) -> Reply {
         status,
         location,
         cookies,
+        headers,
         body: String::from_utf8_lossy(&body).into_owned(),
     }
 }
@@ -131,12 +134,26 @@ async fn browser_sign_in(app: &Router, google_code: &str) -> Reply {
 }
 
 fn code_of(r: &Reply) -> String {
-    let loc = r.location.as_deref().unwrap();
-    let rest = loc
-        .strip_prefix("recapz://signed-in?code=")
-        .unwrap_or_else(|| panic!("{loc}"));
-    let (code, state) = rest.split_once("&state=").unwrap();
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(r.location.is_none(), "the browser tab stays on the page");
+    let h = |n| r.headers.get(n).unwrap().to_str().unwrap();
+    assert_eq!(h(header::CACHE_CONTROL), "no-store");
+    assert_eq!(h(header::REFERRER_POLICY), "no-referrer");
+    assert!(r.body.contains("You can close this tab"));
+    let rest = r
+        .body
+        .split_once("<a href=\"recapz://signed-in?code=")
+        .unwrap_or_else(|| panic!("no deep link in {}", r.body))
+        .1;
+    let (code, rest) = rest.split_once("&amp;state=").unwrap();
+    let (state, _) = rest.split_once('"').unwrap();
     assert_eq!(state, STATE, "the deep link carries the app's state back");
+    assert!(
+        r.body.contains(&format!(
+            "location.replace(\"recapz://signed-in?code={code}&state={STATE}\")"
+        )),
+        "the page opens the app by itself"
+    );
     code.to_owned()
 }
 
@@ -171,7 +188,6 @@ async fn member_signs_in_through_the_browser_and_exchanges_the_code_for_a_sessio
     let app = app(dir.path()).await;
 
     let cb = browser_sign_in(&app, "boss").await;
-    assert_eq!(cb.status, StatusCode::SEE_OTHER);
     let code = code_of(&cb);
     assert_eq!(code.len(), 64, "two UUIDs without dashes");
     assert!(

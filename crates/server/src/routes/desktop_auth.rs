@@ -1,13 +1,13 @@
 //! Sign-in for the desktop app: Google runs in the system browser (Google blocks embedded webviews), the
-//! server hands back `recapz://signed-in?code=…`, and the app's webview swaps that one-time code for the
+//! server answers with a small page that opens `recapz://signed-in?code=…`, and the app's webview swaps that one-time code for the
 //! normal session cookie.
 use super::{
     csrf_cookie, enc, session_cookie, ApiError, App, Res, OAUTH_STATE_COOKIE, SESSION_TTL_MS,
 };
 use axum::{
     extract::{Query, State},
-    http::{header, HeaderMap},
-    response::Redirect,
+    http::{header, HeaderMap, HeaderValue},
+    response::{Html, IntoResponse, Redirect, Response},
     Json,
 };
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
@@ -88,7 +88,7 @@ pub(super) async fn finish(
     jar: CookieJar,
     email: String,
     name: Option<String>,
-) -> Res<(CookieJar, Redirect)> {
+) -> Res<Response> {
     let user = app
         .control(move |c| db::user_for_sign_in(c, &email, name.as_deref()))
         .await?
@@ -101,14 +101,39 @@ pub(super) async fn finish(
     let jar = jar
         .remove(Cookie::build(OAUTH_STATE_COOKIE).path("/auth").build())
         .remove(Cookie::build(FLAG_COOKIE).path("/auth").build());
-    Ok((
-        jar,
-        Redirect::to(&format!(
-            "recapz://signed-in?code={}&state={}",
-            enc(&code),
-            enc(&state)
-        )),
-    ))
+    let link = format!(
+        "recapz://signed-in?code={}&state={}",
+        enc(&code),
+        enc(&state)
+    );
+    Ok((jar, signed_in_page(&link)).into_response())
+}
+
+/// The page the browser tab ends on. It cannot close itself (the app opened the tab, so `window.close()` is
+/// blocked), so it opens the deep link at once and tells the member the tab can go. The link is the only
+/// variable part and is percent-encoded by `enc`, so it needs no HTML or script escaping beyond `&`.
+/// Colors follow the Daylight skin; the browser's own light or dark setting picks the mode, because the
+/// member's saved skin lives in the app's web view, not in this browser.
+fn signed_in_page(link: &str) -> impl IntoResponse {
+    let attr = link.replace('&', "&amp;");
+    let page = format!(
+        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Signed in to Recapz</title><style>
+:root{{color-scheme:light dark;--paper:#f2f4f7;--sheet:#fff;--ink:#18212f;--mute:#677489;--hair:#d6dce5;--btn:#2f63d8;--btn-fg:#fff}}
+@media(prefers-color-scheme:dark){{:root{{--paper:#161c27;--sheet:#1d2532;--ink:#e6ebf2;--mute:#919db0;--hair:#323d4e;--btn:#79a1ff;--btn-fg:#111722}}}}
+body{{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--paper);color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Be Vietnam Pro",system-ui,sans-serif}}
+main{{background:var(--sheet);border:1px solid var(--hair);border-radius:10px;padding:36px 28px;margin:16px;max-width:380px;text-align:center}}
+h1{{font-size:1.15rem;font-weight:600;margin:0 0 8px}}p{{margin:0 0 18px;color:var(--mute)}}p.s{{font-size:.8rem;margin:16px 0 0}}
+a{{display:inline-block;background:var(--btn);color:var(--btn-fg);padding:8px 16px;border-radius:6px;font-weight:500;text-decoration:none}}a:focus-visible{{outline:2px solid #e39a2d;outline-offset:2px}}
+</style></head><body><main><h1>Signed in to Recapz</h1><p>You can close this tab and go back to the app.</p><a href="{attr}">Open Recapz</a><p class="s">The app opens by itself. If your browser asked and you pressed Cancel, use the button.</p></main><script>location.replace("{link}")</script></body></html>"#
+    );
+    let mut res = Html(page).into_response();
+    let h = res.headers_mut();
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    h.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    res
 }
 
 #[derive(Deserialize)]

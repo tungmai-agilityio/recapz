@@ -469,7 +469,7 @@ async fn google_callback(
     State(app): State<App>,
     jar: CookieJar,
     axum::extract::Query(q): axum::extract::Query<CallbackQuery>,
-) -> Res<(CookieJar, Redirect)> {
+) -> Res<Response> {
     let expected = jar.get(OAUTH_STATE_COOKIE).map(|c| c.value().to_owned());
     if expected.as_deref() != Some(q.state.as_str()) {
         return Err(ApiError::BadRequest("invalid sign-in state"));
@@ -508,7 +508,7 @@ async fn google_callback(
     }
     let jar = jar.remove(Cookie::build(OAUTH_STATE_COOKIE).path("/auth").build());
     let jar = app.sign_in(jar, info.email, info.name).await?;
-    Ok((jar, Redirect::to("/")))
+    Ok((jar, Redirect::to("/")).into_response())
 }
 
 #[derive(Deserialize)]
