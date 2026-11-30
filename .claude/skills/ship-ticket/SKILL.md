@@ -35,7 +35,9 @@ Every new commit restarts this loop; a PASS or APPROVE counts only for the HEAD 
 
 1. `make check` in the worktree (`FULL=1` or `E2E=1` when the ticket's Testing scope asks for it); read the log it names for a failure. On FAIL fix the code, never the test.
    **Max 3 failed fix cycles.** A non-reproducing infrastructure failure is re-run once and not counted.
-2. On PASS with `Dirty: no`, `code-reviewer` with the ticket number and the PASS report. Fix blockers and go back
+2. On PASS with `Dirty: no`, `code-reviewer` with the ticket number and the PASS report. Pick its model by your own
+   risk grade (step 5 rules): `high` → pass `model: opus` (effort stays medium); `low` → the agent's default. If a default review
+   returns `Risk: high`, review the same HEAD again with `model: opus`; that verdict counts. Fix blockers and go back
    to 1; fix a nit only if trivial. **Max 2 CHANGES REQUESTED rounds.**
 3. Done at `APPROVE` with `Risk:` and `Reviewed:` for the current HEAD.
 
