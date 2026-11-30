@@ -20,7 +20,7 @@ function run(calls: string[] = [], fail?: Response, role = 'admin', email = 'off
     if (u === '/api/settings/default-share') return new Response(JSON.stringify({ share: 'attendees' }))
     if (u === '/api/settings/sign-in-policy' && !init?.method) return new Response(JSON.stringify({ policy: 'invited', domain: null }))
     if (init?.method && fail) return fail
-    if (u === '/api/settings/sign-in-policy') return new Response(init.body as string)
+    if (u === '/api/settings/sign-in-policy') return new Response(init?.body as string)
     if (init?.method === 'POST') return new Response(JSON.stringify({ link: 'https://x.test/', email }), { status: 201 })
     if (init?.method) return new Response(null, { status: 204 })
     return new Response(JSON.stringify(data))
