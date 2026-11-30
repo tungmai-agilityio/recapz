@@ -53,7 +53,7 @@ cmd() {
     fmt) echo "cargo fmt --check" ;;
     clippy) echo "cargo clippy --workspace --all-targets -- -D warnings" ;;
     rust) echo "cargo test $rust_target" ;;
-    web-lint) echo "pnpm -C web lint" ;;
+    web-lint) echo "pnpm -C web lint && pnpm -C web exec tsc -b" ;;
     web-test) echo "pnpm -C web test" ;;
     guards) echo 'rc=0; for s in scripts/test-*.sh; do "$s" || rc=1; done; exit $rc' ;; # every guard runs even after one fails
     desktop) echo "make desktop-check" ;;
