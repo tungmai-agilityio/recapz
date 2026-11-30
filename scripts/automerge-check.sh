@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Decides whether a ticket PR may be merged without the maintainer, per docs/specs/delivery-pipeline.md (Merge).
 # Usage: scripts/automerge-check.sh <pr> --reviewed-sha <full 40-char sha> --implementer-risk low|high --reviewer-risk low|high|na
-#        [--local-pass <full sha of the test-runner PASS>]
+#        [--local-pass <full sha of the make check PASS>]
 # `--reviewer-risk na` is accepted only when every changed file is Markdown (docs-only PRs skip the reviewer).
-# No CI (no check reported and no run for HEAD): the local test-runner PASS on HEAD plus the reviewer approval of HEAD
+# No CI (no check reported and no run for HEAD): the local make check PASS on HEAD plus the reviewer approval of HEAD
 # stand in; a docs-only PR needs neither. When CI reports, --local-pass is ignored. Right after a push a repo with
 # CI can briefly report nothing, so callers wait about 2 minutes after the last push before running this.
 # Prints ELIGIBLE (exit 0) or one ESCALATE line per reason (exit 1). Never merges. Needs gh, jq, perl and GH_TOKEN.
@@ -75,7 +75,7 @@ elif [[ "$(gh pr checks "$pr" 2>&1)" == *"no checks reported"* ]] &&
   [ "$(gh run list --commit "$head" --json databaseId --jq length 2>/dev/null)" = 0 ]; then
   noci=1
   if [ "$rev" != na ] || [ "$nondoc" != 0 ]; then
-    [ "$localpass" = "$head" ] || no "no CI result for HEAD and no local test-runner PASS for it (--local-pass)"
+    [ "$localpass" = "$head" ] || no "no CI result for HEAD and no local make check PASS for it (--local-pass)"
   fi
 else
   no "unreadable check results"
@@ -86,7 +86,7 @@ head2=$(gh pr view "$pr" --json headRefOid --jq .headRefOid) || head2=""
 [ "$head2" = "$head" ] || no "HEAD changed while checking ($head -> ${head2:-unknown})"
 
 if [ ${#reasons[@]} -eq 0 ]; then
-  if [ -n "$noci" ]; then echo "ELIGIBLE (no CI result for HEAD: local test-runner PASS and code-reviewer APPROVE stand in)"
+  if [ -n "$noci" ]; then echo "ELIGIBLE (no CI result for HEAD: local make check PASS and code-reviewer APPROVE stand in)"
   else echo ELIGIBLE; fi
   exit 0
 fi
