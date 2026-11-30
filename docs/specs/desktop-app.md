@@ -112,7 +112,8 @@ What already exists:
 
 1. `GET /auth/desktop` runs the normal Google sign-in in the system browser, then redirects to
    `recapz://signed-in?code=…&state=…` (the app's own random `state`, passed in as `/auth/desktop?state=`).
-   `POST /auth/desktop/exchange` (same-origin, CSRF-checked, code and state must match) swaps the code for the
+   `POST /auth/desktop/exchange` (same-origin, code and state must match; exempt from the CSRF guard so an
+   expired session cookie left in the app's web view cannot block signing in again, #754) swaps the code for the
    usual session cookie. Codes are hashed, single use and expire after 60 s. Critical by `CLAUDE.md`:
    `needs-review`.
 2. Tauri 2 app: one window on `base_url`, the deep-link and single-instance plugins (reason: the sign-in

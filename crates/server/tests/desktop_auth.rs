@@ -76,22 +76,30 @@ struct Reply {
     status: StatusCode,
     location: Option<String>,
     cookies: Vec<String>,
+    body: String,
 }
 
 async fn send(app: &Router, req: Request<Body>) -> Reply {
     let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let location = res
+        .headers()
+        .get(header::LOCATION)
+        .map(|v| v.to_str().unwrap().into());
+    let cookies = res
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|v| v.to_str().unwrap().split(';').next().unwrap().to_owned())
+        .collect();
+    let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+        .await
+        .unwrap();
     Reply {
-        status: res.status(),
-        location: res
-            .headers()
-            .get(header::LOCATION)
-            .map(|v| v.to_str().unwrap().into()),
-        cookies: res
-            .headers()
-            .get_all(header::SET_COOKIE)
-            .iter()
-            .map(|v| v.to_str().unwrap().split(';').next().unwrap().to_owned())
-            .collect(),
+        status,
+        location,
+        cookies,
+        body: String::from_utf8_lossy(&body).into_owned(),
     }
 }
 
@@ -247,31 +255,77 @@ async fn someone_who_is_not_a_member_or_invited_gets_no_code() {
 }
 
 #[tokio::test]
-async fn the_exchange_needs_this_sites_origin_and_the_csrf_token_of_a_stale_session() {
+async fn the_exchange_needs_this_sites_origin() {
     let dir = tempfile::tempdir().unwrap();
     let app = app(dir.path()).await;
     let code = code_of(&browser_sign_in(&app, "boss").await);
-
-    // Wrong or missing Origin: refused, and the code stays usable.
-    for origin in [Some("https://evil.example"), None] {
-        assert_eq!(
-            send(&app, exchange(&code, origin, None)).await.status,
-            StatusCode::FORBIDDEN
-        );
-    }
-    // A session cookie without a matching x-csrf-token is stopped by the CSRF guard.
     let stale = "recapz_session=old; recapz_csrf=t";
-    assert_eq!(
-        send(&app, exchange(&code, Some(ORIGIN), Some(stale)))
-            .await
-            .status,
-        StatusCode::FORBIDDEN
-    );
+
+    // Wrong or missing Origin: refused with or without a session cookie, and the code stays usable.
+    for origin in [Some("https://evil.example"), None] {
+        for cookie in [None, Some(stale)] {
+            let r = send(&app, exchange(&code, origin, cookie)).await;
+            assert_eq!(r.status, StatusCode::FORBIDDEN, "{origin:?} {cookie:?}");
+            // The handler's own Origin check refuses it, not the CSRF guard.
+            assert_eq!(r.body, "wrong origin", "{origin:?} {cookie:?}");
+            assert!(r.cookies.is_empty());
+        }
+    }
 
     assert_eq!(
         send(&app, exchange(&code, Some(ORIGIN), None)).await.status,
         StatusCode::OK
     );
+}
+
+#[tokio::test]
+async fn a_stale_session_cookie_in_the_app_does_not_block_the_exchange() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path()).await;
+    let code = code_of(&browser_sign_in(&app, "boss").await);
+
+    // The web view still holds an expired session and sends no x-csrf-token.
+    let ex = send(
+        &app,
+        exchange(
+            &code,
+            Some(ORIGIN),
+            Some("recapz_session=old; recapz_csrf=t"),
+        ),
+    )
+    .await;
+    assert_eq!(ex.status, StatusCode::OK);
+    let session = ex
+        .cookies
+        .iter()
+        .find(|c| c.starts_with("recapz_session="))
+        .unwrap();
+    assert_ne!(session, "recapz_session=old");
+    let me = send(
+        &app,
+        Request::get("/api/me")
+            .header(header::COOKIE, ex.cookies.join("; "))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(me.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn other_posts_with_a_session_still_need_the_csrf_token() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path()).await;
+    let r = send(
+        &app,
+        Request::post("/auth/logout")
+            .header(header::ORIGIN, ORIGIN)
+            .header(header::COOKIE, "recapz_session=old; recapz_csrf=t")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]

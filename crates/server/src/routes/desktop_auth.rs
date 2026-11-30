@@ -120,7 +120,8 @@ pub(super) struct Exchange {
 }
 
 /// `POST /auth/desktop/exchange`: the code for the usual session cookie. The request must come from this
-/// site's own origin (the app's webview), and a stale session cookie still goes through the CSRF guard.
+/// site's own origin (the app's webview). It skips the CSRF guard, so a stale session cookie in the web view
+/// is simply replaced.
 pub(super) async fn exchange(
     State(app): State<App>,
     headers: HeaderMap,
