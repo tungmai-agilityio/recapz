@@ -1,4 +1,4 @@
-.PHONY: dev local hooks desktop-check desktop-dmg desktop-run desktop-update-test notetaker-login notetaker-logout sample live-sim replay live-stop pr-check test test-browser lint release deploy
+.PHONY: dev local hooks desktop-check desktop-dmg desktop-run desktop-update-test notetaker-login notetaker-logout sample live-sim replay live-stop pr-check check test test-browser lint release deploy
 
 dev:
 	@trap 'kill 0' INT TERM; set -a; [ -f .env ] && . ./.env; set +a; cargo run -p recapz-server & pnpm -C web dev & wait
@@ -101,8 +101,13 @@ desktop-update-test:
 hooks:
 	git config core.hooksPath scripts/git-hooks
 
+# Runs the suites the diff needs and prints one verdict block (FULL=1 every suite, E2E=1 adds browser tests).
+check:
+	@./scripts/check.sh
+
 test:
 	./scripts/test-push-guards.sh
+	./scripts/test-check.sh
 	./scripts/test-desktop-latest.sh
 	./scripts/test-automerge.sh
 	./scripts/test-health.sh
