@@ -14,7 +14,7 @@ Recapz supports two ways to host it, for different purposes. Both run the same b
 
 Pick the Mac when one person needs a public URL cheaply; pick a Droplet when others rely on it being up.
 
-**Status (2026-11-30):** the Mac host is the one in use: `https://recapz.tungmai.com` goes through a Cloudflare Tunnel to Tung's Mac. `make host-install` has not yet been run end to end on that Mac *(unverified)*. No Droplet is running: `recapz-dev` (Singapore) was destroyed on 2026-11-30, so `make deploy` has no host to deploy to until one is rebuilt. The Droplet steps below were last run on 2026-11-27 and were not re-tested after the Mac host change *(unverified)*. While the Mac host serves the domain, point DNS back at a Droplet before using them.
+**Status (2026-11-30):** the Mac host is the one in use: `https://recapz.tungmai.com` goes through a Cloudflare Tunnel to Tung's Mac. `make host-install` ran end to end on that Mac on 2026-11-30 (main `2a083a2`, agent running, `127.0.0.1:8090` answers 200); sign-in through the tunnel and a call on this host are not checked yet *(unverified)*. No Droplet is running: `recapz-dev` (Singapore) was destroyed on 2026-11-30, so `make deploy` has no host to deploy to until one is rebuilt. The Droplet steps below were last run on 2026-11-27 and were not re-tested after the Mac host change *(unverified)*. While the Mac host serves the domain, point DNS back at a Droplet before using them.
 
 ## Host on a Mac with Cloudflare Tunnel
 
