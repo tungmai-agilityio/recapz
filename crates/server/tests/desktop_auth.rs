@@ -76,22 +76,30 @@ struct Reply {
     status: StatusCode,
     location: Option<String>,
     cookies: Vec<String>,
+    body: String,
 }
 
 async fn send(app: &Router, req: Request<Body>) -> Reply {
     let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let location = res
+        .headers()
+        .get(header::LOCATION)
+        .map(|v| v.to_str().unwrap().into());
+    let cookies = res
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|v| v.to_str().unwrap().split(';').next().unwrap().to_owned())
+        .collect();
+    let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+        .await
+        .unwrap();
     Reply {
-        status: res.status(),
-        location: res
-            .headers()
-            .get(header::LOCATION)
-            .map(|v| v.to_str().unwrap().into()),
-        cookies: res
-            .headers()
-            .get_all(header::SET_COOKIE)
-            .iter()
-            .map(|v| v.to_str().unwrap().split(';').next().unwrap().to_owned())
-            .collect(),
+        status,
+        location,
+        cookies,
+        body: String::from_utf8_lossy(&body).into_owned(),
     }
 }
 
@@ -258,6 +266,8 @@ async fn the_exchange_needs_this_sites_origin() {
         for cookie in [None, Some(stale)] {
             let r = send(&app, exchange(&code, origin, cookie)).await;
             assert_eq!(r.status, StatusCode::FORBIDDEN, "{origin:?} {cookie:?}");
+            // The handler's own Origin check refuses it, not the CSRF guard.
+            assert_eq!(r.body, "wrong origin", "{origin:?} {cookie:?}");
             assert!(r.cookies.is_empty());
         }
     }
