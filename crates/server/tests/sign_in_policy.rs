@@ -31,14 +31,16 @@ async fn mock_google() -> String {
             "/userinfo",
             get(|h: axum::http::HeaderMap| async move {
                 let at = h[header::AUTHORIZATION].to_str().unwrap().to_owned();
-                let (email, verified) = match at.trim_start_matches("Bearer ") {
-                    "inside" => ("alice@example.com", true),
-                    "unverified" => ("carol@example.com", false),
-                    "lookalike" => ("bob@evil-example.com", true),
-                    "subdomain" => ("dave@mail.example.com", true),
-                    _ => ("eve@other.com", true),
+                let (email, verified, hd) = match at.trim_start_matches("Bearer ") {
+                    "inside" => ("alice@example.com", true, Some("example.com")),
+                    "unverified" => ("carol@example.com", false, Some("example.com")),
+                    "personal" => ("frank@example.com", true, None),
+                    "spoof" => ("gina@example.com", true, Some("other.com")),
+                    "lookalike" => ("bob@evil-example.com", true, Some("evil-example.com")),
+                    "subdomain" => ("dave@mail.example.com", true, Some("mail.example.com")),
+                    _ => ("eve@other.com", true, Some("other.com")),
                 };
-                Json(serde_json::json!({ "email": email, "email_verified": verified }))
+                Json(serde_json::json!({ "email": email, "email_verified": verified, "hd": hd }))
             }),
         );
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -123,7 +125,14 @@ async fn the_callback_admits_only_a_verified_email_at_exactly_the_allowed_domain
     let (s, c) = google_sign_in(&app, "inside").await;
     assert_eq!(s, StatusCode::SEE_OTHER);
     assert!(signed_in(&c), "{c:?}");
-    for code in ["unverified", "lookalike", "subdomain", "outside"] {
+    for code in [
+        "unverified",
+        "personal",
+        "spoof",
+        "lookalike",
+        "subdomain",
+        "outside",
+    ] {
         let (s, c) = google_sign_in(&app, code).await;
         assert_eq!(s, StatusCode::FORBIDDEN, "{code}");
         assert!(!signed_in(&c), "{code}");

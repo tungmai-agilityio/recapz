@@ -88,9 +88,12 @@ pub(super) async fn finish(
     jar: CookieJar,
     email: String,
     name: Option<String>,
+    hosted_domain: Option<String>,
 ) -> Res<Response> {
     let user = app
-        .control(move |c| db::user_for_sign_in(c, &email, name.as_deref(), true))
+        .control(move |c| {
+            db::user_for_sign_in(c, &email, name.as_deref(), hosted_domain.as_deref())
+        })
         .await?
         .ok_or(ApiError::Forbidden)?;
     let state = jar

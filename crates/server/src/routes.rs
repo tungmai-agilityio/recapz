@@ -394,18 +394,19 @@ impl App {
             .ok_or(ApiError::Unauthorized)
     }
 
-    /// `email_verified` is what Google said; only a verified email can join through a workspace's domain rule.
+    /// `hosted_domain` is Google's `hd` for the account; only it can admit someone through a workspace's domain rule.
     async fn sign_in(
         &self,
         jar: CookieJar,
         email: String,
         name: Option<String>,
-        email_verified: bool,
+        hosted_domain: Option<String>,
     ) -> Res<CookieJar> {
         let secure = self.secure();
         let sid = self
             .control(move |c| {
-                let Some(u) = db::user_for_sign_in(c, &email, name.as_deref(), email_verified)?
+                let Some(u) =
+                    db::user_for_sign_in(c, &email, name.as_deref(), hosted_domain.as_deref())?
                 else {
                     return Ok(None);
                 };
@@ -474,6 +475,8 @@ struct UserInfo {
     email: String,
     #[serde(default)]
     email_verified: bool,
+    /// The Workspace domain of the account; absent for a personal Google account.
+    hd: Option<String>,
     name: Option<String>,
 }
 
@@ -516,10 +519,10 @@ async fn google_callback(
         return Err(ApiError::Forbidden);
     }
     if jar.get(desktop_auth::FLAG_COOKIE).is_some() {
-        return desktop_auth::finish(&app, jar, info.email, info.name).await;
+        return desktop_auth::finish(&app, jar, info.email, info.name, info.hd).await;
     }
     let jar = jar.remove(Cookie::build(OAUTH_STATE_COOKIE).path("/auth").build());
-    let jar = app.sign_in(jar, info.email, info.name, true).await?;
+    let jar = app.sign_in(jar, info.email, info.name, info.hd).await?;
     Ok((jar, Redirect::to("/")).into_response())
 }
 
@@ -536,7 +539,7 @@ async fn dev_login(
     if !app.cfg.dev_login {
         return Err(ApiError::Forbidden);
     }
-    app.sign_in(jar, b.email, None, false).await
+    app.sign_in(jar, b.email, None, None).await
 }
 
 async fn logout(State(app): State<App>, jar: CookieJar) -> Res<CookieJar> {

@@ -61,7 +61,7 @@ test('the sign-in rule defaults to invited only; a domain is saved, then switche
   fireEvent.change(screen.getByLabelText('Allowed email domain'), { target: { value: 'example.com' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save domain' }))
   await waitFor(() => expect(calls).toContain('PUT /api/settings/sign-in-policy {"policy":"invited","domain":"example.com"}'))
-  fireEvent.click(await screen.findByLabelText(/anyone with a verified Google account/))
+  fireEvent.click(await screen.findByLabelText(/anyone with a Google Workspace account/))
   await waitFor(() => expect(calls).toContain('PUT /api/settings/sign-in-policy {"policy":"domain","domain":"example.com"}'))
 })
 

@@ -74,10 +74,10 @@ function SignInRule() {
       </label>
       <label className="flex items-start gap-2">
         <input type="radio" name="sign-in" className="mt-1" checked={byDomain} onChange={() => shown && save.mutate({ policy: 'domain', domain: shown })} disabled={!shown && !byDomain} />
-        <span>Invited accounts, and anyone with a verified Google account at the domain below<span className="block text-xs text-mute">They join as Member. The domain must match exactly: sub-domains and look-alikes are refused.</span></span>
+        <span>Invited accounts, and anyone with a Google Workspace account at the domain below<span className="block text-xs text-mute">They join as Member. The domain must match exactly: sub-domains and look-alikes are refused.</span></span>
       </label>
       <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); save.mutate({ policy: q.data.policy, domain: shown }) }}>
-        <Field label="Allowed email domain" hint="Without the @, like company.com." error={error}>
+        <Field label="Allowed email domain" hint="Without the @, like company.com. Personal Google accounts never match." error={error}>
           {(p) => <input {...p} className={inputClass} value={shown} onChange={(e) => { setDomain(e.target.value); setError('') }} placeholder="company.com" autoComplete="off" />}
         </Field>
         <Button type="submit" disabled={domain === null}>Save domain</Button>
